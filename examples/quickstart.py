@@ -1,0 +1,18 @@
+from sable import SableDataset
+
+# Assumes you already extracted a release tree under ~/data/sable/sable_v1.0.0
+# or pass download=True with the published Zenodo record ID.
+dataset = SableDataset(root="~/data/sable", split="train", version="1.0.0")
+print(f"Loaded {len(dataset)} entries")
+
+ab = dataset[0]
+print("entry_id:", ab.entry_id)
+print("pdb_id:", ab.pdb_id)
+print("HCDR3:", ab.region_sequence("H", "CDR3"))
+print("non-redundant:", ab.is_non_redundant)
+print("synthetic:", ab.is_synthetic)
+
+try:
+    print("structure:", ab.structure_path)
+except FileNotFoundError as exc:
+    print("Structure not found in this local copy:", exc)

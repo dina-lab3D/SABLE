@@ -1,0 +1,79 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sable-antibody"
+version = "0.1.0"
+description = "Python and PyTorch utilities for the SABLE antibody structure benchmark."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [
+  { name = "Tomer Cohen" }
+]
+keywords = [
+  "antibody",
+  "protein structure",
+  "machine learning",
+  "pytorch",
+  "SAbDab",
+  "PDB",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Bio-Informatics",
+]
+dependencies = [
+  "numpy>=1.23",
+  "pandas>=1.5",
+  "requests>=2.28",
+  "tqdm>=4.64",
+  "biopython>=1.81",
+]
+
+[project.optional-dependencies]
+torch = ["torch>=2.0"]
+parquet = ["pyarrow>=12"]
+dev = [
+  "pytest>=7",
+  "ruff>=0.4",
+  "mypy>=1.8",
+  "build>=1.0",
+  "twine>=4.0",
+  "pyarrow>=12",
+]
+all = ["torch>=2.0", "pyarrow>=12"]
+
+[project.scripts]
+sable-download = "sable.cli:download_main"
+sable-validate = "sable.cli:validate_main"
+sable-extract-release = "sable.cli:extract_main"
+
+[project.urls]
+Homepage = "https://github.com/dina-lab3D/SABLE"
+Repository = "https://github.com/dina-lab3D/SABLE"
+Data = "https://doi.org/10.5281/zenodo.20809003"
+Issues = "https://github.com/dina-lab3D/SABLE/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sable"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+warn_unused_configs = true
+ignore_missing_imports = true

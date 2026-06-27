@@ -1,0 +1,3 @@
+include README.md LICENSE CITATION.cff
+recursive-include data *.csv *.md
+recursive-include docs *.md
