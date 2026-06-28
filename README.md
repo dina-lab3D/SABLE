@@ -4,7 +4,7 @@ SABLE is a versioned antibody-structure benchmark for machine-learning evaluatio
 
 The large PDB archives are not stored in the GitHub. Install the code with `pip`, then the package will download the fixed SABLE release into a local cache.
 
-<p align="center"><img src="https://github.cs.huji.ac.il/dina-lab/SABLE/blob/master/sable.png" width="900" /></p>
+<p align="center"><img src="https://github.com/dina-lab3D/SABLE/blob/master/sable.png" width="900" /></p>
 
 ## Installation
 
