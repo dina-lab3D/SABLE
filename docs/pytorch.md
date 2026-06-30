@@ -1,9 +1,9 @@
 # PyTorch usage
 
-Install PyTorch separately or with the optional extra:
+PyTorch support is included in the core package installation:
 
 ```bash
-pip install "sable-antibody[torch]"
+pip install sable-antibody
 ```
 
 Use `AntibodyDataset` with transforms and the SABLE collate function:

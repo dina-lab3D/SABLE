@@ -36,20 +36,18 @@ dependencies = [
   "requests>=2.28",
   "tqdm>=4.64",
   "biopython>=1.81",
+  "torch>=2.0",
+  "pyarrow>=12",
 ]
 
 [project.optional-dependencies]
-torch = ["torch>=2.0"]
-parquet = ["pyarrow>=12"]
 dev = [
   "pytest>=7",
   "ruff>=0.4",
   "mypy>=1.8",
   "build>=1.0",
   "twine>=4.0",
-  "pyarrow>=12",
 ]
-all = ["torch>=2.0", "pyarrow>=12"]
 
 [project.scripts]
 sable-download = "sable.cli:download_main"

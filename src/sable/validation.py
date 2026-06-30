@@ -5,6 +5,7 @@ from typing import Any
 
 from .metadata import load_metadata, metadata_summary, validate_metadata
 from .release import read_manifest, validate_flat_checksums
+from .utils import safe_str
 
 
 def validate_release_tree(root: str | Path, *, require_structures: bool = True) -> dict[str, Any]:
@@ -14,7 +15,7 @@ def validate_release_tree(root: str | Path, *, require_structures: bool = True) 
     missing_structures = []
     if require_structures:
         for _, row in df.iterrows():
-            rel = row.get("structure_path")
+            rel = safe_str(row.get("structure_path"))
             if rel and not (root / str(rel)).exists():
                 missing_structures.append(str(row.get("entry_id")))
     if missing_structures:

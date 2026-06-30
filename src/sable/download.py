@@ -87,9 +87,8 @@ def download_zenodo_upload(
         wanted.extend(sorted(name for name in file_index if name.startswith(f"{prefix}_structures_pdb_") and name.endswith(".tar.gz")))
 
     missing = [name for name in wanted if name not in file_index]
-    required_missing = [name for name in missing if not name.endswith("metadata.parquet")]
-    if required_missing:
-        raise DownloadError(f"Zenodo record is missing expected files: {required_missing}")
+    if missing:
+        raise DownloadError(f"Zenodo record is missing expected files: {missing}")
 
     for name in wanted:
         if name not in file_index:

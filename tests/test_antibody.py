@@ -1,3 +1,5 @@
+import pandas as pd
+
 from sable.antibody import Antibody
 
 
@@ -18,3 +20,24 @@ def test_antibody_region_access():
     assert ab.entry_id == "x_0"
     assert ab.region_sequence("H", "CDR3") == "CDE"
     assert ab.region_indices("H", "CDR3") == (2, 5)
+
+
+def test_antibody_boolean_fields_parse_strings_and_missing_values():
+    ab = Antibody(
+        {
+            "entry_id": "x_0",
+            "pdb_id": "x",
+            "split": "train",
+            "synthetic": "False",
+            "non_redundant": "true",
+            "redundancy_cluster": "x_0",
+            "H_sequence": "ABCDE",
+        },
+        root="/tmp",
+    )
+    assert not ab.is_synthetic
+    assert ab.is_non_redundant
+
+    missing = Antibody({"synthetic": pd.NA, "non_redundant": pd.NA}, root="/tmp")
+    assert not missing.is_synthetic
+    assert not missing.is_non_redundant

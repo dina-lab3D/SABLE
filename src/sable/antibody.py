@@ -8,7 +8,7 @@ import numpy as np
 
 from .constants import REGIONS
 from .io import atom_coords, ca_coords, chain_ids_from_metadata, load_biopython_structure
-from .utils import parse_index_tuple, safe_str
+from .utils import parse_bool, parse_index_tuple, safe_str
 
 
 @dataclass
@@ -37,11 +37,11 @@ class Antibody:
 
     @property
     def is_synthetic(self) -> bool:
-        return bool(self.metadata.get("synthetic")) if self.metadata.get("synthetic") is not None else False
+        return parse_bool(self.metadata.get("synthetic")) or False
 
     @property
     def is_non_redundant(self) -> bool:
-        return bool(self.metadata.get("non_redundant")) if self.metadata.get("non_redundant") is not None else False
+        return parse_bool(self.metadata.get("non_redundant")) or False
 
     @property
     def redundancy_cluster(self) -> str:
