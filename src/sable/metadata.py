@@ -2,12 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
-
 import pandas as pd
 
 from .constants import NA_VALUES, REGIONS
 
-DEPRECATED_COLUMNS = ["dataset", "numbering", "regions_indices"]
 BOOL_COLUMNS = [
     "synthetic",
     "non_redundant",
@@ -53,16 +51,13 @@ REQUIRED_COLUMNS = [
 ]
 
 
-def normalize_metadata(df: pd.DataFrame, *, drop_deprecated: bool = True) -> pd.DataFrame:
+def normalize_metadata(df: pd.DataFrame) -> pd.DataFrame:
     """Normalize SABLE metadata dtypes and remove deprecated columns.
 
     CSV does not preserve nullable booleans/floats, so this function should be
     used by both release-generation scripts and runtime loaders.
     """
     df = df.copy()
-
-    if drop_deprecated:
-        df = df.drop(columns=[c for c in DEPRECATED_COLUMNS if c in df.columns])
 
     for col in FLOAT_COLUMNS:
         if col in df.columns:

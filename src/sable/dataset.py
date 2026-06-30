@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 import pandas as pd
+from torch.utils.data import Dataset
 
 from .antibody import Antibody
 from .constants import DEFAULT_VERSION
@@ -141,10 +142,6 @@ class SableDataset:
         return collate_antibodies(batch)
 
 
-def make_torch_dataset_class():
-    from torch.utils.data import Dataset
-
-    class TorchSableDataset(SableDataset, Dataset):
-        pass
-
-    return TorchSableDataset
+class TorchSableDataset(SableDataset, Dataset):
+    """PyTorch Dataset subclass for SABLE."""
+    pass
