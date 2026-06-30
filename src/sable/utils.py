@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 from typing import Any, Iterable
 import pandas as pd
+from .constants import SPLIT_CHAR
 
 
 def expand_path(path: str | Path) -> Path:
@@ -102,6 +103,12 @@ def safe_str(value: Any, default: str = "") -> str:
     return str(value)
 
 
+def safe_str_list(value: Any) -> list[str]:
+    raw = safe_str(value)
+    if not raw:
+        return []
+    return [x.strip() for x in raw.split(SPLIT_CHAR) if x.strip()]
+
 def unique_preserve_order(values: Iterable[Any]) -> list[Any]:
     seen: set[Any] = set()
     out = []
@@ -110,3 +117,16 @@ def unique_preserve_order(values: Iterable[Any]) -> list[Any]:
             seen.add(value)
             out.append(value)
     return out
+
+
+def is_aa_antigen(antigen_type: str) -> bool:
+    antigen_type = antigen_type.lower().strip()
+    return antigen_type == "protein" or antigen_type == "peptide"
+
+def contains_aa_antigen(antigen_list: list[str]) -> bool:
+    antigen_list = [a.lower().strip() for a in antigen_list]
+    for antigen in antigen_list:
+        if is_aa_antigen(antigen):
+            return True
+    return False
+

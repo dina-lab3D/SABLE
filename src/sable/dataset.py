@@ -4,13 +4,16 @@ from pathlib import Path
 from typing import Any, Callable, Iterable
 
 import pandas as pd
+import numpy as np
 from torch.utils.data import Dataset
 
 from .antibody import Antibody
-from .constants import DEFAULT_VERSION
+from .constants import DEFAULT_VERSION, ALLOWED_SPLITS
 from .download import prepare_dataset
 from .metadata import load_metadata, validate_metadata
 from .release import release_prefix
+from .collate import collate_antibodies
+from .utils import safe_str, safe_str_list, contains_aa_antigen
 
 
 class SableDataset:
@@ -26,7 +29,7 @@ class SableDataset:
     subset:
         Optional train subset filter. Supported values: ``experimental``,
         ``synthetic``, ``experimental_non_redundant``,
-        ``experimental_redundant_only``.
+        ``experimental_non_redundant_synthetic``.
     download:
         Download and extract from Zenodo before loading.
     zenodo_upload:
@@ -40,9 +43,15 @@ class SableDataset:
         root: str | Path,
         *,
         split: str | None = None,
-        subset: str | None = None,
+        experimental: bool = True,
+        synthetic: bool = True,
+        non_redundant: bool = False,
+        has_antigen_only: bool = False,
+        has_aa_antigen_only: bool = False,
         version: str = DEFAULT_VERSION,
         download: bool = False,
+        overwrie: bool = False,
+        include_structures: bool = True,
         record_id: str | None = None,
         zenodo_upload: str | Path | None = None,
         transform: Callable[[Antibody], Any] | None = None,
@@ -57,8 +66,10 @@ class SableDataset:
             self.release_root = prepare_dataset(
                 self.cache_root,
                 version=version,
-                record_id=record_id or "REPLACE",
+                record_id=record_id,
                 zenodo_upload=zenodo_upload,
+                overwrite=overwtire,
+                include_structures=include_structures
             )
         else:
             candidate = self.cache_root / release_prefix(version)
@@ -73,36 +84,46 @@ class SableDataset:
 
         if split is not None:
             split_norm = split.lower()
+            if split_norm not in ALLOWED_SPLITS :
+                raise ValueError(f"Invalid SABLE split: {split}, allowd splits are: {ALLOWED_SPLITS}")
             self.df = self.df[self.df["split"].astype(str).str.lower() == split_norm]
 
-        if subset is not None:
-            self.df = self._filter_subset(self.df, subset)
 
+        self.df = self._filter_subset(self.df, experimental, synthetic, non_redundant, has_antigen_only, has_aa_antigen_only)
         self.df = self.df.reset_index(drop=True)
 
     @staticmethod
-    def _filter_subset(df: pd.DataFrame, subset: str) -> pd.DataFrame:
-        subset = subset.lower()
-        if subset == "experimental":
-            return df[(df["split"].astype(str).str.lower() == "train") & (~df["synthetic"].fillna(False).astype(bool))]
-        if subset == "synthetic":
-            return df[(df["split"].astype(str).str.lower() == "train") & (df["synthetic"].fillna(False).astype(bool))]
-        if subset == "experimental_non_redundant":
-            return df[
-                (df["split"].astype(str).str.lower() == "train")
-                & (~df["synthetic"].fillna(False).astype(bool))
-                & (df["non_redundant"].fillna(False).astype(bool))
-            ]
-        if subset == "experimental_redundant_only":
-            return df[
-                (df["split"].astype(str).str.lower() == "train")
-                & (~df["synthetic"].fillna(False).astype(bool))
-                & (~df["non_redundant"].fillna(False).astype(bool))
-            ]
-        raise ValueError(
-            "Unknown subset. Expected one of: experimental, synthetic, "
-            "experimental_non_redundant, experimental_redundant_only."
-        )
+    def _filter_subset(df: pd.DataFrame, experimental: bool, synthetic: bool, non_redundant: bool, has_antigen_only : bool, has_aa_antigen_only : bool) -> pd.DataFrame:
+
+
+        filter = np.array([True] * len(df))
+        if not experimental:
+            no_experimental_subset = (df["synthetic"].fillna(False).astype(bool))
+            filter = filter & no_experimental_subset
+            #df = df[no_experimental_subset].reset_index(drop=True)
+        if not synthetic:
+            no_synthetic_subset = (~df["synthetic"].fillna(False).astype(bool))  # Only experimental
+            filter = filter & no_synthetic_subset
+
+            #df = df[no_synthetic_subset].reset_index(drop=True)
+        if has_antigen_only:
+            has_antigen_only_subset = (df["has_antigen"].fillna(False).astype(bool))
+            filter = filter & has_antigen_only_subset
+
+            #df = df[has_antigen_only_subset].reset_index(drop=True)
+        if has_aa_antigen_only:
+            has_aa_antigen_only_subset = np.array([contains_aa_antigen(safe_str_list(ag_type)) for ag_type in df["antigen_type"]])
+            filter = filter & has_aa_antigen_only_subset
+
+            #df = df[has_aa_antigen_only_subset].reset_index(drop=True)
+        if non_redundant:
+            non_redundant_subset = (df["non_redundant"].fillna(False).astype(bool))
+            filter = filter & non_redundant_subset
+
+            #df = df[non_redundant_subset].reset_index(drop=True)
+
+
+        return df[filter]
 
     def __len__(self) -> int:
         return len(self.df)
@@ -137,8 +158,6 @@ class SableDataset:
 
     @staticmethod
     def collate_fn(batch):
-        from .collate import collate_antibodies
-
         return collate_antibodies(batch)
 
 

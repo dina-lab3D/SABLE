@@ -2,19 +2,15 @@
 
 PyTorch support is included in the core package installation:
 
-```bash
-pip install sable-antibody
-```
-
-Use `AntibodyDataset` with transforms and the SABLE collate function:
+Use `TorchSableDataset` with transforms and the SABLE collate function:
 
 ```python
 from torch.utils.data import DataLoader
-from sable.torch import AntibodyDataset
+from sable TorchSableDataset
 from sable.transforms import ToBackboneAtoms
 from sable.collate import collate_antibodies
 
-ds = AntibodyDataset(
+ds = TorchSableDataset(
     root="~/data/sable",
     subset="experimental_non_redundant",
     transform=ToBackboneAtoms(),

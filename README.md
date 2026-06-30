@@ -79,11 +79,11 @@ sable_v0.1.0/
 from sable import SableDataset
 
 train = SableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     version="0.1.0",
     download=True,
-    record_id="REPLACE_WITH_ZENODO_RECORD_ID",
+    record_id="20809003",
 )
 
 ab = train[0]

@@ -24,12 +24,12 @@ ab.load_structure()
 ab.ca_coords()
 ```
 
-## `sable.torch.AntibodyDataset`
+## `sable.TorchSableDataset`
 
 PyTorch `Dataset` subclass.
 
 ```python
-from sable.torch import AntibodyDataset
+from sable import TorchSableDataset
 ```
 
 ## Transforms
