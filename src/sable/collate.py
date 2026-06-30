@@ -1,19 +1,14 @@
 from __future__ import annotations
-
+import torch
 from typing import Any
 
 
 def _is_tensor(x: Any) -> bool:
-    try:
-        import torch
 
-        return isinstance(x, torch.Tensor)
-    except Exception:
-        return False
+    return isinstance(x, torch.Tensor)
 
 
 def pad_tensor_batch(tensors, pad_value: float = 0.0):
-    import torch
 
     if not tensors:
         return torch.empty(0), torch.empty(0, dtype=torch.bool)

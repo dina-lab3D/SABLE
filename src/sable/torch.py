@@ -1,7 +1,5 @@
 from __future__ import annotations
-
 from torch.utils.data import Dataset
-
 from .dataset import SableDataset
 
 

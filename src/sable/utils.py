@@ -7,6 +7,7 @@ import os
 import shutil
 from pathlib import Path
 from typing import Any, Iterable
+import pandas as pd
 
 
 def expand_path(path: str | Path) -> Path:
@@ -53,12 +54,8 @@ def parse_bool(value: Any) -> bool | None:
         return None
     if isinstance(value, bool):
         return value
-    try:
-        import pandas as pd
-        if pd.isna(value):
-            return None
-    except Exception:
-        pass
+    if pd.isna(value):
+        return None
     text = str(value).strip().lower()
     if text in {"true", "t", "1", "yes", "y"}:
         return True
@@ -77,12 +74,10 @@ def parse_index_tuple(value: Any) -> tuple[int, int] | None:
     """
     if value is None:
         return None
-    try:
-        import pandas as pd
-        if pd.isna(value):
-            return None
-    except Exception:
-        pass
+
+    if pd.isna(value):
+        return None
+
     if isinstance(value, tuple) and len(value) == 2:
         return int(value[0]), int(value[1])
     if isinstance(value, list) and len(value) == 2:
@@ -102,12 +97,8 @@ def parse_index_tuple(value: Any) -> tuple[int, int] | None:
 def safe_str(value: Any, default: str = "") -> str:
     if value is None:
         return default
-    try:
-        import pandas as pd
-        if pd.isna(value):
-            return default
-    except Exception:
-        pass
+    if pd.isna(value):
+        return default
     return str(value)
 
 

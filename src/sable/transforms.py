@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Iterable
-
 import numpy as np
-
+import torch
 from .antibody import Antibody
 
 
@@ -44,8 +43,6 @@ class ToCACoords:
     def __call__(self, antibody: Antibody) -> dict:
         coords = antibody.ca_coords(include_antigen=self.include_antigen)
         if not self.return_numpy:
-            import torch
-
             coords_out = torch.as_tensor(coords, dtype=torch.float32)
         else:
             coords_out = coords.astype(np.float32, copy=False)
@@ -76,8 +73,6 @@ class ToBackboneAtoms:
             include_antigen=self.include_antigen,
         )
         if not self.return_numpy:
-            import torch
-
             coords_out = torch.as_tensor(coords, dtype=torch.float32)
             mask_out = torch.as_tensor(atom_mask, dtype=torch.bool)
         else:
