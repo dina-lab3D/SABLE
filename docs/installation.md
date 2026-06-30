@@ -23,7 +23,7 @@ pip install "sable-antibody[parquet]"
 Development environment:
 
 ```bash
-git clone https://github.com/REPLACE-WITH-ORG/sable.git
+git clone https://github.com/dina-lab3D/SABLE.git
 cd sable
 pip install -e ".[dev,torch]"
 pytest

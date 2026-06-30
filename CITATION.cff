@@ -3,8 +3,8 @@ title: "SABLE - Structural Antibody Benchmark for deep-Learning Evaluation"
 message: "If you use SABLE, please cite the dataset DOI, the SABLE paper, and the source PDB/SAbDab resources."
 type: dataset
 authors:
-  - family-names: "Cohen"
-    given-names: "Tomer"
-version: "1.0.0"
+  - family-names: "Cohen", "Bhattacharya", "Ozery-Flato", "Schneidman"
+    given-names: "Tomer", "Haimasree", "Michal", "Dina"
+version: "0.1.0"
 doi: "10.5281/zenodo.20809003"
 url: "https://github.com/dina-lab3D/SABLE"
