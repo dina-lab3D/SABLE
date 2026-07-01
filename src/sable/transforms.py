@@ -20,16 +20,8 @@ class Compose:
 @dataclass
 class AsMetadataDict:
     """Return only metadata plus the resolved structure path if available."""
-
-    include_structure_path: bool = True
-
     def __call__(self, antibody: Antibody) -> dict:
         out = antibody.to_dict()
-        if self.include_structure_path:
-            try:
-                out["resolved_structure_path"] = str(antibody.structure_path)
-            except FileNotFoundError:
-                out["resolved_structure_path"] = None
         return out
 
 
@@ -37,26 +29,41 @@ class AsMetadataDict:
 class ToCACoords:
     """Convert an antibody to CA coordinates."""
 
-    include_antigen: bool = False
+    include_antigen: bool = True
     return_numpy: bool = False
 
     def __call__(self, antibody: Antibody) -> dict:
-        coords = antibody.ca_coords(include_antigen=self.include_antigen)
+        h_coords, h_mask = antibody.heavy_ca_coords()
+        l_coords, l_mask = antibody.light_ca_coords()
+
         if not self.return_numpy:
-            coords_out = torch.as_tensor(coords, dtype=torch.float32)
-        else:
-            coords_out = coords.astype(np.float32, copy=False)
-        return {
+            h_coords = torch.as_tensor(h_coords, dtype=torch.float32)
+            h_mask = torch.as_tensor(h_mask, dtype=torch.bool)
+            l_coords = torch.as_tensor(l_coords, dtype=torch.float32)
+            l_mask = torch.as_tensor(l_mask, dtype=torch.bool)
+        return_dict = {
             "entry_id": antibody.entry_id,
-            "pdb_id": antibody.pdb_id,
             "split": antibody.split,
             "synthetic": antibody.is_synthetic,
             "non_redundant": antibody.is_non_redundant,
-            "coords": coords_out,
             "sequence_H": antibody.heavy_sequence,
             "sequence_L": antibody.light_sequence,
             "metadata": antibody.to_dict(),
+            "h_coords": h_coords,
+            "l_coords": l_coords,
+            "h_mask": h_mask,
+            "l_mask": l_mask,
         }
+        if include_antigen:
+            ag_coords_list, ag_mask_list = antibody.antigen_ca_coords()
+            if not self.return_numpy:
+                ag_coords_list = [torch.as_tensor(coords, dtype=torch.float32) for coords in ag_coords_list]
+                ag_mask_list = [torch.as_tensor(mask, dtype=torch.bool) for mask in ag_mask_list]
+
+            return_dict["ag_coords"] = ag_coords_list
+            return_dict["ag_mask"] = ag_mask_list
+
+        return return_dict
 
 
 @dataclass
@@ -68,35 +75,46 @@ class ToBackboneAtoms:
     return_numpy: bool = False
 
     def __call__(self, antibody: Antibody) -> dict:
-        coords, atom_mask = antibody.atom_coords(
-            atom_names=self.atom_names,
-            include_antigen=self.include_antigen,
-        )
+
+        h_coords, h_mask = antibody.heavy_atoms_coords(atom_names=self.atom_names)
+        l_coords, l_mask = antibody.light_atoms_coords(atom_names=self.atom_names)
+
         if not self.return_numpy:
-            coords_out = torch.as_tensor(coords, dtype=torch.float32)
-            mask_out = torch.as_tensor(atom_mask, dtype=torch.bool)
-        else:
-            coords_out = coords
-            mask_out = atom_mask
-        return {
+            h_coords = torch.as_tensor(h_coords, dtype=torch.float32)
+            h_mask = torch.as_tensor(h_mask, dtype=torch.bool)
+            l_coords = torch.as_tensor(l_coords, dtype=torch.float32)
+            l_mask = torch.as_tensor(l_mask, dtype=torch.bool)
+
+        return_dict = {
             "entry_id": antibody.entry_id,
-            "pdb_id": antibody.pdb_id,
             "split": antibody.split,
             "synthetic": antibody.is_synthetic,
             "non_redundant": antibody.is_non_redundant,
-            "atom_names": list(self.atom_names),
-            "coords": coords_out,
-            "atom_mask": mask_out,
             "sequence_H": antibody.heavy_sequence,
             "sequence_L": antibody.light_sequence,
             "metadata": antibody.to_dict(),
+            "atom_names": list(self.atom_names),
+            "h_coords": h_coords,
+            "l_coords": l_coords,
+            "h_mask": h_mask,
+            "l_mask": l_mask,
         }
+
+        if include_antigen:
+            ag_coords_list, ag_mask_list = antibody.antigen_atom_coords(atom_names=self.atom_names)
+            if not self.return_numpy:
+                ag_coords_list = [torch.as_tensor(coords, dtype=torch.float32) for coords in ag_coords_list]
+                ag_mask_list = [torch.as_tensor(mask, dtype=torch.bool) for mask in ag_mask_list]
+
+            return_dict["ag_coords"] = ag_coords_list
+            return_dict["ag_mask"] = ag_mask_list
+
+        return return_dict
 
 
 @dataclass
 class SelectColumns:
     columns: Iterable[str]
-
     def __call__(self, antibody: Antibody) -> dict:
         meta = antibody.to_dict()
         return {column: meta.get(column) for column in self.columns}

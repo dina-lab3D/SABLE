@@ -208,6 +208,8 @@ class Antibody:
 
     @property
     def heavy_residues(self):
+        # TODO: we want to return only amino acid residues (even modified) and ignore any HETATM residues
+
         chain_id = self.heavy_chain_id
         if not chain_id:
             return None
@@ -216,6 +218,7 @@ class Antibody:
 
     @property
     def light_residues(self):
+        # TODO: we want to return only amino acid residues (even modified) and ignore any HETATM residues
         chain_id = self.light_chain_id
         if not chain_id:
             return None
@@ -240,10 +243,19 @@ class Antibody:
 
     @property
     def antigen_residues(self):
-        chain_ids = self.antigen_chain_ids
-        if not chain_ids:
+        ag_chain_ids = self.antigen_chain_ids
+        l_h_chain_ids = self.chain_ids(include_antigen=False)
+        if not ag_chain_ids:
             return []
         self._structure = self.load_structure()
+        ag_chains_to_return = []
+        for chain_id in ag_chain_ids:
+            if (chain_id not in l_h_chain_ids) and (chain_id in self._structure):
+                ag_chains_to_return.append(self._structure[chain_id])
+            elif (chain_id in l_h_chain_ids) and (chain_id in self._structure):
+                # TODO: implement this, sometimes when the antigen is Hapten it has the same chain_id as the one of the antibody chains, so in this case we want only to include the Hapten residues and not the antibody residues
+                continue
+
         return [self._structure[chain_id] if chain_id in self._structure else None for chain_id in chain_ids]
 
     @property
@@ -324,7 +336,7 @@ class Antibody:
 
     def interface_residues(self, threshold: float = 5.0):
         pass
-        # TODO: implement this, we want to calculate the interface in the antigen and in the antibody according to residue_distance().
+        # TODO: implement this, we want to calculate the interface in the antigen and in the antibody according to residue distance < some threshold.
 
 
     def heavy_ca_coords(self) -> tuple[np.ndarray, np.ndarray]:
@@ -345,24 +357,30 @@ class Antibody:
     ) -> tuple[np.ndarray, np.ndarray]:
         return atom_coords(self.light_residues, atom_names=atom_names)
 
-    def antigen_ca_coords(self) -> list[tuple[np.ndarray, np.ndarray]]:
+    def antigen_ca_coords(self) -> tuple[list[np.ndarray], list[np.ndarray]]:
 
         ag_ca_coords = []
+        ag_ca_masks = []
         for aa_ag_chain in self.antigen_aa_residues:
-            ag_ca_coords.append(ca_coords(aa_ag_chain))
+            c, m = = ca_coords(aa_ag_chain)
+            ag_ca_coords.append(c)
+            ag_ca_masks.append(m)
 
-        return ag_ca_coords
+        return ag_ca_coords, ag_ca_masks
 
     def antigen_atom_coords(
         self,
         atom_names: Iterable[str] = ("N", "CA", "C", "O"),
-    ) -> list[tuple[np.ndarray, np.ndarray]]:
+    ) -> tuple[list[np.ndarray], list[np.ndarray]]:
 
         ag_atoms_coords = []
+        ag_atoms_masks = []
         for aa_ag_chain in self.antigen_aa_residues:
-            ag_atoms_coords.append(atom_coords(aa_ag_chain, atom_names=atom_names))
+            c, m = atom_coords(aa_ag_chain, atom_names=atom_names)
+            ag_atoms_coords.append(c)
+            ag_atoms_coords.append(m)
 
-        return ag_atoms_coords
+        return ag_atoms_coords, ag_atoms_masks
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.metadata)

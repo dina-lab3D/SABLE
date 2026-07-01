@@ -38,13 +38,15 @@ def edit_distance(seq_1: str, seq_2: str):
 
 
 def residue_distance(residue1, residue2):
-    min_distance = inf
-    for atom1 in residue1:
-        for atom2 in residue2:
-            distance = np.linalg.norm(atom1.coord - atom2.coord)
-            if distance < min_distance:
-                min_distance = distance
-    return min_distance
+    # TODO: implemet this but in a more effiecnt way if possible
+    # min_distance = inf
+    # for atom1 in residue1:
+    #     for atom2 in residue2:
+    #         distance = np.linalg.norm(atom1.coord - atom2.coord)
+    #         if distance < min_distance:
+    #             min_distance = distance
+    # return min_distance
+    pass
 
 
 def is_aa(residue, modified=True):

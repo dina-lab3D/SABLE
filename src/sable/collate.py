@@ -30,6 +30,9 @@ def collate_antibodies(batch: list[Any]) -> dict[str, Any]:
     metadata as a list. Variable-length coordinate arrays are padded on the
     residue dimension.
     """
+
+    # TODO: correct this implementation to match the new implementation of ToCACoords/ToBackboneAtoms (which now returns heavy, light and antigen coords and masks).
+    # The antigens coords and masks of a given entry should be concatenated as one antigen.
     if not batch:
         return {}
 
