@@ -10,13 +10,7 @@ Please visit the [SABLE Zenodo](https://zenodo.org/records/20809003) and the [SA
 
 ## Installation
 
-```bash
-pip install sable-antibody
-```
-
 PyTorch utilities and Parquet metadata loading are included in the core installation.
-
-For development:
 
 ```bash
 git clone https://github.com/dina-lab3D/SABLE.git
