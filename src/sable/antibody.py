@@ -7,9 +7,9 @@ from datetime import date
 
 import numpy as np
 
-from .constants import REGIONS, CHAINS, CDRS
-from .bio_utils import atom_coords, ca_coords, load_biopython_structure, edit_distance, seq_identity, residue_distance
-from .utils import parse_bool, parse_index_tuple, safe_str, safe_str_list, is_aa_antigen, contains_aa_antigen
+from .constants import ANTIBODY_TYPE_LIST, ANTIGENS_TYPE_LIST, CDRS, CHAINS, REGIONS
+from .bio_utils import atom_coords, ca_coords, edit_distance, is_aa, load_biopython_structure, residue_distance, seq_identity
+from .utils import contains_aa_antigen, is_aa_antigen, parse_bool, parse_index_tuple, safe_str, safe_str_list, unique_preserve_order
 
 
 @dataclass
@@ -27,14 +27,17 @@ class Antibody:
 
     @staticmethod
     def regions_list():
+        """Return valid framework/CDR region names."""
         return REGIONS
 
     @staticmethod
     def antigen_type_list():
+        """Return valid antigen type labels used by SABLE metadata."""
         return ANTIGENS_TYPE_LIST
 
     @staticmethod
     def antibody_type_list():
+        """Return valid antibody type labels used by SABLE metadata."""
         return ANTIBODY_TYPE_LIST
 
     @property
@@ -62,16 +65,16 @@ class Antibody:
         return safe_str(self.metadata.get("redundancy_cluster"))
 
     @property
-    def pdb_id(self) -> str:
-        return safe_str(self.metadata.get("pdb_id"))
-
-    @property
-    def release_date(self) -> date:
+    def release_date(self) -> date | None:
         r_date = safe_str(self.metadata.get("release_date"))
-        if date == "":
+        if r_date == "":
             return None
-        month, day, year = r_date.split("/")
-        year = f"20{year}" if (year[0] < "6") else f"19{year}"
+        parts = r_date.replace("-", "/").split("/")
+        if len(parts) != 3:
+            return None
+        month, day, year = parts
+        if len(year) == 2:
+            year = f"20{year}" if (year[0] < "6") else f"19{year}"
         return date(int(year), int(month), int(day))
 
     @property
@@ -141,6 +144,7 @@ class Antibody:
         return safe_str(self.metadata.get("L_sequence"))
 
     def __len__(self):
+        """Return heavy plus light variable-domain sequence length."""
         return len(self.heavy_sequence) + len(self.light_sequence)
 
     @property
@@ -172,6 +176,7 @@ class Antibody:
         return (self.h_cdr1_sequence, self.h_cdr2_sequence, self.h_cdr3_sequence, self.l_cdr1_sequence, self.l_cdr2_sequence, self.l_cdr3_sequence)
 
     def cdr_edit_distance(self, other: Antibody, chain: str, cdr: int) -> int:
+        """Return edit distance between matching CDRs on two antibodies."""
         chain = chain.upper()
         if chain not in CHAINS:
             raise ValueError(f"chain must be one of {CHAINS}")
@@ -182,12 +187,14 @@ class Antibody:
 
 
     def variable_region_seq_identity(self, other: Antibody) -> float:
+        """Return the best heavy-only or paired variable-region identity."""
         h_seq_identity = seq_identity(self.heavy_sequence, other.heavy_sequence)
         var_seq_identity = seq_identity(self.heavy_sequence + self.light_sequence, other.heavy_sequence + other.light_sequence)
         return max(h_seq_identity, var_seq_identity)
 
 
     def region_sequence(self, chain: str, region: str) -> str:
+        """Return a named heavy/light framework or CDR sequence."""
         chain = chain.upper()
         region = region.upper()
         if chain not in CHAINS:
@@ -198,6 +205,7 @@ class Antibody:
 
 
     def region_indices(self, chain: str, region: str) -> tuple[int, int] | None:
+        """Return zero-based ``(start, end)`` indices for a named region."""
         chain = chain.upper()
         region = region.upper()
         if chain not in CHAINS:
@@ -208,38 +216,46 @@ class Antibody:
 
     @property
     def heavy_residues(self):
-        # TODO: we want to return only amino acid residues (even modified) and ignore any HETATM residues
-
         chain_id = self.heavy_chain_id
         if not chain_id:
-            return None
+            return []
         self._structure = self.load_structure()
-        return self._structure[chain_id] if chain_id in self._structure else None
+        if chain_id not in self._structure:
+            return []
+        return [residue for residue in self._structure[chain_id].get_residues() if is_aa(residue, modified=True)]
 
     @property
     def light_residues(self):
-        # TODO: we want to return only amino acid residues (even modified) and ignore any HETATM residues
         chain_id = self.light_chain_id
         if not chain_id:
-            return None
+            return []
         self._structure = self.load_structure()
-        return self._structure[chain_id] if chain_id in self._structure else None
+        if chain_id not in self._structure:
+            return []
+        return [residue for residue in self._structure[chain_id].get_residues() if is_aa(residue, modified=True)]
 
     def region_residues(self, chain: str, region: str):
+        """Return amino-acid residues corresponding to a named region."""
         chain = chain.upper()
         region = region.upper()
         if chain not in CHAINS:
             raise ValueError(f"chain must be one of {CHAINS}")
         if region not in REGIONS:
             raise ValueError(f"region must be one of {REGIONS}")
-        start, end = self.region_indices(chain, region)
+        indices = self.region_indices(chain, region)
+        if indices is None:
+            return []
+        start, end = indices
 
         self._structure = self.load_structure()
 
         chain_id = self.heavy_chain_id if chain == "H" else self.light_chain_id
         if not chain_id:
-            return None
-        return list(self._structure[chain_id].get_residues())[start:end] if chain_id in self._structure else None
+            return []
+        if chain_id not in self._structure:
+            return []
+        residues = [residue for residue in self._structure[chain_id].get_residues() if is_aa(residue, modified=True)]
+        return residues[start:end]
 
     @property
     def antigen_residues(self):
@@ -249,14 +265,32 @@ class Antibody:
             return []
         self._structure = self.load_structure()
         ag_chains_to_return = []
+        ag_types = self.antigen_types
+        ag_het_names = self.antigen_het_names
         for chain_id in ag_chain_ids:
-            if (chain_id not in l_h_chain_ids) and (chain_id in self._structure):
-                ag_chains_to_return.append(self._structure[chain_id])
-            elif (chain_id in l_h_chain_ids) and (chain_id in self._structure):
-                # TODO: implement this, sometimes when the antigen is Hapten it has the same chain_id as the one of the antibody chains, so in this case we want only to include the Hapten residues and not the antibody residues
+            if chain_id not in self._structure:
+                ag_chains_to_return.append([])
                 continue
+            ag_index = len(ag_chains_to_return)
+            ag_type = ag_types[ag_index] if ag_index < len(ag_types) else ""
+            ag_het_name = ag_het_names[ag_index] if ag_index < len(ag_het_names) else ""
+            het_names = {name.upper() for name in safe_str_list(ag_het_name) if name.upper() not in {"NA", "N/A"}}
+            residues = list(self._structure[chain_id].get_residues())
+            if is_aa_antigen(ag_type):
+                selected = [residue for residue in residues if is_aa(residue, modified=True)]
+            else:
+                selected = [residue for residue in residues if not is_aa(residue, modified=True)]
+                if het_names:
+                    selected = [residue for residue in selected if residue.resname.upper() in het_names]
+                if chain_id in l_h_chain_ids:
+                    selected = [
+                        residue
+                        for residue in selected
+                        if residue.id[0].strip() and not is_aa(residue, modified=True)
+                    ]
+            ag_chains_to_return.append(selected)
 
-        return [self._structure[chain_id] if chain_id in self._structure else None for chain_id in chain_ids]
+        return ag_chains_to_return
 
     @property
     def antigen_aa_residues(self):
@@ -277,11 +311,13 @@ class Antibody:
 
     @property
     def max_missing_gap(self) -> int:
-        return self.metadata.get("max_missing_gap")
+        value = self.metadata.get("max_missing_gap")
+        return 0 if safe_str(value) == "" else int(value)
 
     @property
     def sum_missing(self) -> int:
-        return parse_bool(self.metadata.get("sum_missing"))
+        value = self.metadata.get("sum_missing")
+        return 0 if safe_str(value) == "" else int(value)
 
     @property
     def ptm(self) -> float:
@@ -319,12 +355,14 @@ class Antibody:
         )
 
     def load_structure(self, reload: bool = False):
+        """Load and cache the processed structure for this entry."""
         if self._structure is None or reload:
             self._structure = load_biopython_structure(self.structure_path, include_missing_res=True)
         return self._structure
 
 
     def chain_ids(self, include_antigen: bool = True) -> list[str]:
+        """Return heavy, light, and optionally antigen chain IDs."""
 
         h = [self.heavy_chain_id] if self.heavy_chain_id != "" else []
         l = [self.light_chain_id] if self.light_chain_id != "" else []
@@ -332,11 +370,28 @@ class Antibody:
         to_return = h + l
         if include_antigen:
             to_return = to_return + ag
-        return to_return
+        return unique_preserve_order(to_return)
 
     def interface_residues(self, threshold: float = 5.0):
-        pass
-        # TODO: implement this, we want to calculate the interface in the antigen and in the antibody according to residue distance < some threshold.
+        """Return antibody and antigen residues within ``threshold`` Angstrom."""
+        antibody_residues = list(self.heavy_residues) + list(self.light_residues)
+        antigen_residues = [residue for group in self.antigen_residues for residue in group]
+        antibody_hits = []
+        antigen_hits = []
+        antibody_seen = set()
+        antigen_seen = set()
+        for antibody_residue in antibody_residues:
+            for antigen_residue in antigen_residues:
+                if residue_distance(antibody_residue, antigen_residue) <= threshold:
+                    antibody_key = antibody_residue.get_full_id()
+                    antigen_key = antigen_residue.get_full_id()
+                    if antibody_key not in antibody_seen:
+                        antibody_hits.append(antibody_residue)
+                        antibody_seen.add(antibody_key)
+                    if antigen_key not in antigen_seen:
+                        antigen_hits.append(antigen_residue)
+                        antigen_seen.add(antigen_key)
+        return {"antibody": antibody_hits, "antigen": antigen_hits}
 
 
     def heavy_ca_coords(self) -> tuple[np.ndarray, np.ndarray]:
@@ -362,7 +417,7 @@ class Antibody:
         ag_ca_coords = []
         ag_ca_masks = []
         for aa_ag_chain in self.antigen_aa_residues:
-            c, m = = ca_coords(aa_ag_chain)
+            c, m = ca_coords(aa_ag_chain)
             ag_ca_coords.append(c)
             ag_ca_masks.append(m)
 
@@ -378,7 +433,7 @@ class Antibody:
         for aa_ag_chain in self.antigen_aa_residues:
             c, m = atom_coords(aa_ag_chain, atom_names=atom_names)
             ag_atoms_coords.append(c)
-            ag_atoms_coords.append(m)
+            ag_atoms_masks.append(m)
 
         return ag_atoms_coords, ag_atoms_masks
 

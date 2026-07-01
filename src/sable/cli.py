@@ -6,6 +6,7 @@ import json
 from .constants import DEFAULT_VERSION
 from .download import prepare_dataset
 from .release import extract_release_tree
+from .statistics import dataset_statistics, format_dataset_statistics
 from .validation import validate_release_tree, validate_zenodo_upload
 
 
@@ -50,3 +51,24 @@ def validate_main(argv=None) -> None:
     else:
         report = validate_release_tree(args.path, require_structures=not args.allow_missing_structures)
     print(json.dumps(report, indent=2))
+
+
+def summary_main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description="Summarize a SABLE release tree or metadata file.")
+    parser.add_argument("path", help="Release tree, metadata directory, metadata.csv, or metadata.parquet.")
+    parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
+    parser.add_argument("--csv", action="store_true", help="Prefer metadata.csv over metadata.parquet.")
+    parser.add_argument("--check-structures", action="store_true", help="Count existing/missing structure paths.")
+    parser.add_argument("--top-n", type=int, default=20, help="Maximum categories to show for long counts.")
+    args = parser.parse_args(argv)
+
+    report = dataset_statistics(
+        args.path,
+        prefer_parquet=not args.csv,
+        check_structures=args.check_structures,
+        top_n=args.top_n,
+    )
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(format_dataset_statistics(report))

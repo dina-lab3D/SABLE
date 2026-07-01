@@ -1,16 +1,18 @@
 from torch.utils.data import DataLoader
 
+from sable import TorchSableDataset
 from sable.collate import collate_antibodies
-from sable.torch import AntibodyDataset
 from sable.transforms import ToCACoords
 
 
-dataset = AntibodyDataset(
+dataset = TorchSableDataset(
     root="~/data/sable",
     split="train",
-    subset="experimental_non_redundant",
-    version="1.0.0",
-    transform=ToCACoords(include_antigen=False),
+    synthetic=False,
+    non_redundant=True,
+    has_aa_antigen_only=True,
+    version="0.1.0",
+    transform=ToCACoords(include_antigen=True),
 )
 
 loader = DataLoader(
@@ -22,6 +24,10 @@ loader = DataLoader(
 )
 
 batch = next(iter(loader))
-print(batch["coords"].shape)
-print(batch["residue_mask"].shape)
+print(batch["h_coords"].shape)
+print(batch["h_mask"].shape)
+print(batch["l_coords"].shape)
+print(batch["l_mask"].shape)
+print(batch["ag_coords"].shape)
+print(batch["ag_mask"].shape)
 print(batch["entry_id"])

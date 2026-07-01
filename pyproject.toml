@@ -53,6 +53,7 @@ dev = [
 sable-download = "sable.cli:download_main"
 sable-validate = "sable.cli:validate_main"
 sable-extract-release = "sable.cli:extract_main"
+sable-summary = "sable.cli:summary_main"
 
 [project.urls]
 Homepage = "https://github.com/dina-lab3D/SABLE"

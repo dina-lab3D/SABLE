@@ -54,7 +54,7 @@ class ToCACoords:
             "h_mask": h_mask,
             "l_mask": l_mask,
         }
-        if include_antigen:
+        if self.include_antigen:
             ag_coords_list, ag_mask_list = antibody.antigen_ca_coords()
             if not self.return_numpy:
                 ag_coords_list = [torch.as_tensor(coords, dtype=torch.float32) for coords in ag_coords_list]
@@ -76,8 +76,8 @@ class ToBackboneAtoms:
 
     def __call__(self, antibody: Antibody) -> dict:
 
-        h_coords, h_mask = antibody.heavy_atoms_coords(atom_names=self.atom_names)
-        l_coords, l_mask = antibody.light_atoms_coords(atom_names=self.atom_names)
+        h_coords, h_mask = antibody.heavy_atom_coords(atom_names=self.atom_names)
+        l_coords, l_mask = antibody.light_atom_coords(atom_names=self.atom_names)
 
         if not self.return_numpy:
             h_coords = torch.as_tensor(h_coords, dtype=torch.float32)
@@ -100,7 +100,7 @@ class ToBackboneAtoms:
             "l_mask": l_mask,
         }
 
-        if include_antigen:
+        if self.include_antigen:
             ag_coords_list, ag_mask_list = antibody.antigen_atom_coords(atom_names=self.atom_names)
             if not self.return_numpy:
                 ag_coords_list = [torch.as_tensor(coords, dtype=torch.float32) for coords in ag_coords_list]

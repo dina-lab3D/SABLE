@@ -1,52 +1,77 @@
-from sable import SableDataset
+from pathlib import Path
 
-train = SableDataset(
-    root="data/sable",
-    split="test",
-    experimental=True,
-    synthetic=False,
-    non_redundant=True,
-    has_antigen_only=True,
-    has_aa_antigen_only=False,
-    version="0.1.0",
-    download=False,
-    record_id="20809003",
-)
+import pandas as pd
+
+from sable import AntibodyDataset, SableDataset, TorchSableDataset
+from sable.antibody import Antibody
+from sable.torch import AntibodyDataset as TorchModuleAntibodyDataset
 
 
-print(len(train))
-ab = train[7]
-print(ab.entry_id)
-print(ab.heavy_sequence)
-print(ab.region_sequence("H", "CDR3"))
-print(ab.chain_ids())
-print(ab.iptm)
-print(ab.is_scfv)
-print(ab.antigen_names)
-print(ab.antigen_chain_ids)
-print(ab.has_antigen)
+def _write_example_release(tmp_path: Path) -> Path:
+    repo = Path(__file__).resolve().parents[1]
+    release = tmp_path / "sable_v0.1.0"
+    (release / "metadata").mkdir(parents=True)
+    src = repo / "data" / "sable_metadata_example.csv"
+    dst = release / "metadata" / "metadata.csv"
+    dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+    return release
 
 
-print(ab.cdrs_sequences)
+def test_dataset_filters_metadata_rows(tmp_path):
+    release = _write_example_release(tmp_path)
+    ds = SableDataset(
+        root=release,
+        split="train",
+        synthetic=False,
+        non_redundant=True,
+        has_antigen_only=True,
+        validate=False,
+        prefer_parquet=False,
+    )
 
-print(ab.cdr_edit_distance(train[8], "H", 3))
+    assert len(ds) > 0
+    assert all(not antibody.is_synthetic for antibody in ds.iter_antibodies())
+    assert all(antibody.is_non_redundant for antibody in ds.iter_antibodies())
+    assert all(antibody.has_antigen for antibody in ds.iter_antibodies())
 
-print(ab.variable_region_seq_identity(train[8]))
 
-print(ab.region_indices("H", "CDR2"))
-print(ab.heavy_residues)
-print(ab.light_residues)
-print(ab.antigen_residues)
-print(ab.antigen_aa_residues)
-print(ab.has_aa_antigen)
-# print(ab.heavy_ca_coords())
-# print(ab.light_ca_coords())
-# print(ab.antigen_ca_coords())
-# print(ab.heavy_atom_coords())
-# print(ab.light_atom_coords())
-print(ab.antigen_atom_coords())
+def test_dataset_entry_lookup_and_dataframe(tmp_path):
+    release = _write_example_release(tmp_path)
+    ds = SableDataset(root=release, split="train", validate=False, prefer_parquet=False)
 
-print(ab.region_sequence("H", "CDR3"))
-print(ab.region_indices("H", "CDR3"))
-print(ab.region_residues("H", "CDR3"))
+    first = ds[0]
+    assert ds.get_by_entry_id(first.entry_id).entry_id == first.entry_id
+    assert first.entry_id in ds.entry_ids
+    assert list(ds.to_dataframe()["entry_id"].astype(str)) == ds.entry_ids
 
+
+def test_torch_dataset_exports():
+    assert AntibodyDataset is TorchSableDataset
+    assert TorchModuleAntibodyDataset is TorchSableDataset
+    assert issubclass(TorchSableDataset, SableDataset)
+
+
+def test_antibody_boolean_and_numeric_helpers():
+    ab = Antibody(
+        {
+            "entry_id": "x_0",
+            "pdb_id": "X",
+            "split": "train",
+            "synthetic": "False",
+            "non_redundant": "true",
+            "has_antigen": "yes",
+            "max_missing_gap": pd.NA,
+            "sum_missing": "",
+            "H_sequence": "ABCDE",
+            "L_sequence": "FG",
+        },
+        root="/tmp",
+    )
+
+    assert ab.pdb_id == "x"
+    assert not ab.is_synthetic
+    assert ab.is_non_redundant
+    assert ab.has_antigen
+    assert ab.max_missing_gap == 0
+    assert ab.sum_missing == 0
+    assert len(ab) == 7

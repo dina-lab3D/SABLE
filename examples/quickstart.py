@@ -1,8 +1,16 @@
 from sable import SableDataset
 
-# Assumes you already extracted a release tree under ~/data/sable/sable_v1.0.0
+
+# Assumes you already extracted a release tree under ~/data/sable/sable_v0.1.0
 # or pass download=True with the published Zenodo record ID.
-dataset = SableDataset(root="~/data/sable", split="train", version="1.0.0")
+dataset = SableDataset(
+    root="~/data/sable",
+    split="train",
+    synthetic=False,
+    non_redundant=True,
+    version="0.1.0",
+)
+
 print(f"Loaded {len(dataset)} entries")
 
 ab = dataset[0]
@@ -11,8 +19,11 @@ print("pdb_id:", ab.pdb_id)
 print("HCDR3:", ab.region_sequence("H", "CDR3"))
 print("non-redundant:", ab.is_non_redundant)
 print("synthetic:", ab.is_synthetic)
+print("antigen types:", ab.antigen_types)
 
 try:
     print("structure:", ab.structure_path)
+    print("heavy residues:", len(ab.heavy_residues))
+    print("light residues:", len(ab.light_residues))
 except FileNotFoundError as exc:
     print("Structure not found in this local copy:", exc)

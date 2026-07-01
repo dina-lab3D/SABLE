@@ -51,6 +51,7 @@ def write_json(obj: Any, path: str | Path) -> None:
 
 
 def parse_bool(value: Any) -> bool | None:
+    """Parse common boolean encodings and return ``None`` for missing values."""
     if value is None:
         return None
     if isinstance(value, bool):
@@ -76,13 +77,16 @@ def parse_index_tuple(value: Any) -> tuple[int, int] | None:
     if value is None:
         return None
 
-    if pd.isna(value):
-        return None
-
     if isinstance(value, tuple) and len(value) == 2:
         return int(value[0]), int(value[1])
     if isinstance(value, list) and len(value) == 2:
         return int(value[0]), int(value[1])
+    missing = pd.isna(value)
+    try:
+        if bool(missing):
+            return None
+    except (TypeError, ValueError):
+        return None
     text = str(value).strip()
     if text == "":
         return None
@@ -96,14 +100,22 @@ def parse_index_tuple(value: Any) -> tuple[int, int] | None:
 
 
 def safe_str(value: Any, default: str = "") -> str:
+    """Return a string unless ``value`` is missing."""
     if value is None:
         return default
-    if pd.isna(value):
-        return default
+    missing = pd.isna(value)
+    try:
+        if bool(missing):
+            return default
+    except (TypeError, ValueError):
+        return str(value)
     return str(value)
 
 
 def safe_str_list(value: Any) -> list[str]:
+    """Split a metadata list field on the configured delimiter."""
+    if isinstance(value, (list, tuple)):
+        return [safe_str(item).strip() for item in value if safe_str(item).strip()]
     raw = safe_str(value)
     if not raw:
         return []
