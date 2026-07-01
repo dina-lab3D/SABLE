@@ -8,7 +8,7 @@ from datetime import date
 import numpy as np
 
 from .constants import REGIONS, CHAINS, CDRS
-from .io import atom_coords, ca_coords, load_biopython_structure, edit_distance, seq_identity, residue_distance
+from .bio_utils import atom_coords, ca_coords, load_biopython_structure, edit_distance, seq_identity, residue_distance
 from .utils import parse_bool, parse_index_tuple, safe_str, safe_str_list, is_aa_antigen, contains_aa_antigen
 
 
