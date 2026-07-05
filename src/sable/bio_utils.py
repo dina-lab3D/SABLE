@@ -6,7 +6,8 @@ from Bio.PDB import MMCIFParser
 from Bio.PDB import PDBParser
 from Bio import Align
 from Bio.PDB.Polypeptide import is_aa as biopython_is_aa
-from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended
+from Bio.PDB.Polypeptide import is_nucleic as biopython_is_nucleic
+from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended, nucleic_letters_3to1, nucleic_letters_3to1_extended
 from Bio.PDB.Residue import Residue
 from Bio.PDB.Chain import Chain
 from Bio.PDB.Model import Model
@@ -14,6 +15,7 @@ from Bio.PDB.Model import Model
 
 import numpy as np
 import pandas as pd
+
 from .utils import safe_str
 
 
@@ -34,11 +36,7 @@ def seq_identity(seq_1: str, seq_2: str, aligner: Any = None) -> float:
     matches = 0
     for (start_1, end_1), (start_2, end_2) in zip(*best_alignment.aligned):
         span = min(end_1 - start_1, end_2 - start_2)
-        matches += sum(
-            seq_1[start_1 + offset] == seq_2[start_2 + offset]
-            for offset in range(span)
-        )
-
+        matches += sum(seq_1[start_1 + offset] == seq_2[start_2 + offset] for offset in range(span))
     return (matches / min(len(seq_1), len(seq_2))) * 100
 
 
@@ -52,13 +50,7 @@ def edit_distance(seq_1: str, seq_2: str) -> int:
     for i, char_1 in enumerate(seq_1, start=1):
         current = [i]
         for j, char_2 in enumerate(seq_2, start=1):
-            current.append(
-                min(
-                    previous[j] + 1,
-                    current[j - 1] + 1,
-                    previous[j - 1] + (char_1.upper() != char_2.upper()),
-                )
-            )
+            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (char_1.upper() != char_2.upper()),))
         previous = current
     return previous[-1]
 
@@ -87,6 +79,19 @@ def is_aa(residue, modified=True) -> bool:
         return False
     return biopython_is_aa(residue_name, standard=not modified)
 
+def is_nucleic(residue, modified=True) -> bool:
+    """Return whether a residue or residue name is a nucleic acid.
+
+    When ``modified`` is true, Biopython's extended nucleic acid table is used so
+    common modified residues are treated as nucleic acid residues.
+    """
+    if isinstance(residue, Residue):
+        return biopython_is_nucleic(residue, standard=not modified)
+    residue_name = safe_str(residue).strip().upper()
+    if not residue_name:
+        return False
+    return biopython_is_nucleic(residue_name, standard=not modified)
+
 
 def three_to_one(three_letter_code, modified=True) -> str:
     """Convert a three-letter amino-acid code to a one-letter code.
@@ -99,8 +104,18 @@ def three_to_one(three_letter_code, modified=True) -> str:
         return "X"
     if len(code) == 1:
         return code
-    table = protein_letters_3to1_extended if modified else protein_letters_3to1
+    if is_aa(code, modified=modified):
+        table = protein_letters_3to1_extended if modified else protein_letters_3to1
+    elif is_nucleic(code, modified=modified):
+        table = nucleic_letters_3to1_extended if modified else nucleic_letters_3to1
+    else:
+        return "X"
     return table.get(code, "X")
+
+
+def bio_residues_to_seq(residues) -> str:
+    # TODO: add option to get the antigen sequences
+    pass
 
 
 def get_missing_residues(pdb_path, only_aa=False):

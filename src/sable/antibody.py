@@ -140,6 +140,12 @@ class Antibody:
         return safe_str(self.metadata.get("H_sequence"))
 
     @property
+    def antigen_sequences(self) -> list[str]:
+        # TODO: add option to get the antigen sequences
+        pass
+
+
+    @property
     def light_sequence(self) -> str:
         return safe_str(self.metadata.get("L_sequence"))
 

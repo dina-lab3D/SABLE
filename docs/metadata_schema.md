@@ -19,14 +19,14 @@ Core columns expected by the package:
 
 Antigen columns used by the API:
 
-| Column | Meaning |
-|---|---|
-| `has_antigen` | Boolean antigen-present flag. |
-| `antigen_chain_id` | `|`-separated antigen chain IDs. |
-| `antigen_type` | `|`-separated antigen types such as protein, peptide, hapten, carbohydrate, nucleic-acid, or other. |
-| `antigen_name` | Human-readable antigen names. |
-| `antigen_species` | Antigen species labels. |
-| `antigen_uniprot` | UniProt metadata when available. |
-| `antigen_het_name` | HET residue names used for non-amino-acid antigens. |
+| Column | Meaning                                                                                              |
+|---|------------------------------------------------------------------------------------------------------|
+| `has_antigen` | Boolean antigen-present flag.                                                                        |
+| `antigen_chain_id` | `\|`-separated antigen chain IDs.                                                                    |
+| `antigen_type` | `\|`-separated antigen types such as protein, peptide, hapten, carbohydrate, nucleic-acid, or other. |
+| `antigen_name` | Human-readable antigen names.                                                                        |
+| `antigen_species` | Antigen species labels.                                                                              |
+| `antigen_uniprot` | UniProt metadata when available.                                                                     |
+| `antigen_het_name` | HET residue names used for non-amino-acid antigens.                                                  |
 
 `normalize_metadata()` converts configured boolean columns to pandas nullable booleans, configured integer columns to nullable integers, and configured float columns to numeric floats. `load_metadata()` prefers `metadata.parquet` when it exists and falls back to `metadata.csv`.

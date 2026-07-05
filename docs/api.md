@@ -72,33 +72,33 @@ SableDataset(root="~/data/sable", has_aa_antigen_only=True)
 
 Identity and classification:
 
-| Property | Description |
-|---|---|
-| `entry_id` | Stable SABLE entry ID. |
-| `pdb_id` | Lowercase source PDB ID when available. |
-| `split` | Metadata split. |
-| `is_synthetic` | Whether the entry is synthetic. |
-| `is_non_redundant` | Whether the row is a non-redundant representative. |
-| `redundancy_cluster` | Cluster identifier. |
-| `release_date` | Parsed PDB release date when present. |
-| `method` | Experimental or modeling method. |
-| `resolution` | Structure resolution. |
-| `antibody_type` | SABLE antibody type label. |
-| `is_scfv` | Whether the antibody is annotated as scFv. |
-| `is_engineered` | Whether the antibody is engineered. |
+| Property | Description                                                |
+|---|------------------------------------------------------------|
+| `entry_id` | Stable SABLE entry ID.                                     |
+| `pdb_id` | Lowercase source PDB ID when available.                    |
+| `split` | Metadata split.                                            |
+| `is_synthetic` | Whether the entry is synthetic.                            |
+| `is_non_redundant` | Whether the row is a non-redundant representative.         |
+| `redundancy_cluster` | Cluster identifier.                                        |
+| `release_date` | Parsed PDB release date when present.                      |
+| `method` | Experimental or modeling method.                           |
+| `resolution` | Structure resolution (Angstrom), when available.           |
+| `antibody_type` | SABLE antibody type label (fv, nb, light_only).            |
+| `is_scfv` | Whether the antibody is annotated as scFv, when available. |
+| `is_engineered` | Whether the antibody is engineered, when available.                      |
 
 Antigen metadata:
 
-| Property | Description |
-|---|---|
-| `has_antigen` | Whether antigen metadata is present. |
-| `antigen_chain_ids` | Antigen chain IDs split from metadata. |
+| Property | Description                                                                   |
+|---|-------------------------------------------------------------------------------|
+| `has_antigen` | Whether antigen metadata is present.                                          |
+| `antigen_chain_ids` | Antigen chain IDs split from metadata.                                        |
 | `antigen_types` | Antigen type labels such as protein, peptide, hapten, carbohydrate, or other. |
-| `antigen_names` | Antigen display names. |
-| `antigen_species` | Antigen species labels. |
-| `antigen_uniprot` | UniProt accession metadata. |
-| `antigen_het_names` | HET residue names used for non-protein antigens. |
-| `has_aa_antigen` | Whether any antigen type is protein or peptide. |
+| `antigen_names` | Antigen display names, when available.                                        |
+| `antigen_species` | Antigen species labels, when available.                                       |
+| `antigen_uniprot` | UniProt accession metadata, when available.                                                 |
+| `antigen_het_names` | HET residue names used for non-protein antigens.                              |
+| `has_aa_antigen` | Whether any antigen type is protein or peptide.                               |
 
 Sequences and CDRs:
 
