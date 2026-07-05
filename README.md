@@ -121,6 +121,7 @@ ab.has_antigen
 ab.antigen_types
 ab.antigen_names
 ab.antigen_chain_ids
+ab.antigen_sequences
 ```
 
 Sequence and region helpers:
@@ -151,7 +152,7 @@ antigen_groups = ab.antigen_residues
 interface = ab.interface_residues(threshold=5.0)
 ```
 
-Coordinate helpers return `(coords, mask)` pairs. CA coordinates have shape `[residue, 3]`; backbone atom coordinates have shape `[residue, atom, 3]`.
+Coordinate helpers return `(coords, mask)` pairs. Heavy/light CA coordinates have shape `[residue, 3]`; heavy/light backbone atom coordinates have shape `[residue, atom, 3]`.
 
 ```python
 h_ca, h_ca_mask = ab.heavy_ca_coords()
@@ -159,7 +160,10 @@ l_ca, l_ca_mask = ab.light_ca_coords()
 h_atoms, h_atom_mask = ab.heavy_atom_coords()
 l_atoms, l_atom_mask = ab.light_atom_coords()
 ag_ca_list, ag_ca_mask_list = ab.antigen_ca_coords()
+ag_atom_list, ag_atom_mask_list = ab.antigen_atom_coords()
 ```
+
+For protein or peptide antigens, `antigen_sequences` returns one-letter sequences and `antigen_ca_coords()` uses CA atoms. For Hapten, carbohydrate, and other non-polymer antigens, `antigen_sequences` returns CCD residue names separated by `-`, and `antigen_ca_coords()` returns one centroid per residue. `antigen_atom_coords(aa_only=False)` returns all antigen atoms and ignores backbone `atom_names` so non-protein antigens are represented.
 
 ## PyTorch Example
 
@@ -196,7 +200,7 @@ print(batch["ag_coords"].shape)
 print(batch["ag_mask"].shape)
 ```
 
-`ToCACoords` and `ToBackboneAtoms` return separate heavy-chain, light-chain, and antigen coordinate fields. `collate_antibodies` pads variable-length tensors and concatenates all antigen chains for each entry into one antigen tensor before batching.
+`ToCACoords` and `ToBackboneAtoms` return separate heavy-chain, light-chain, and antigen coordinate fields. They also include `ag_sequences`, `ag_types`, and `ag_chain_ids` when `include_antigen=True`. `collate_antibodies` pads variable-length tensors and concatenates all antigen chains for each entry into one antigen tensor before batching.
 
 ## Data Release Layout
 

@@ -6,8 +6,7 @@ from Bio.PDB import MMCIFParser
 from Bio.PDB import PDBParser
 from Bio import Align
 from Bio.PDB.Polypeptide import is_aa as biopython_is_aa
-from Bio.PDB.Polypeptide import is_nucleic as biopython_is_nucleic
-from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended, nucleic_letters_3to1, nucleic_letters_3to1_extended
+from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended
 from Bio.PDB.Residue import Residue
 from Bio.PDB.Chain import Chain
 from Bio.PDB.Model import Model
@@ -17,6 +16,24 @@ import numpy as np
 import pandas as pd
 
 from .utils import safe_str
+
+NUCLEIC_LETTERS_3TO1 = {
+    "A": "A",
+    "C": "C",
+    "G": "G",
+    "T": "T",
+    "U": "U",
+    "DA": "A",
+    "DC": "C",
+    "DG": "G",
+    "DT": "T",
+    "DU": "U",
+    "ADE": "A",
+    "CYT": "C",
+    "GUA": "G",
+    "THY": "T",
+    "URA": "U",
+}
 
 
 def seq_identity(seq_1: str, seq_2: str, aligner: Any = None) -> float:
@@ -85,12 +102,10 @@ def is_nucleic(residue, modified=True) -> bool:
     When ``modified`` is true, Biopython's extended nucleic acid table is used so
     common modified residues are treated as nucleic acid residues.
     """
-    if isinstance(residue, Residue):
-        return biopython_is_nucleic(residue, standard=not modified)
-    residue_name = safe_str(residue).strip().upper()
+    residue_name = safe_str(residue.resname if isinstance(residue, Residue) else residue).strip().upper()
     if not residue_name:
         return False
-    return biopython_is_nucleic(residue_name, standard=not modified)
+    return residue_name in NUCLEIC_LETTERS_3TO1
 
 
 def three_to_one(three_letter_code, modified=True) -> str:
@@ -107,15 +122,61 @@ def three_to_one(three_letter_code, modified=True) -> str:
     if is_aa(code, modified=modified):
         table = protein_letters_3to1_extended if modified else protein_letters_3to1
     elif is_nucleic(code, modified=modified):
-        table = nucleic_letters_3to1_extended if modified else nucleic_letters_3to1
+        table = NUCLEIC_LETTERS_3TO1
     else:
         return "X"
     return table.get(code, "X")
 
 
 def bio_residues_to_seq(residues) -> str:
-    # TODO: add option to get the antigen sequences
-    pass
+    """Convert Biopython residues to a sequence-like antigen string.
+
+    Amino-acid and nucleic-acid polymers are returned as one-letter sequences.
+    Non-polymer residues such as haptens and carbohydrates are returned as CCD
+    residue names separated by ``-``.
+    """
+    residues = list(residues or [])
+    if not residues:
+        return ""
+
+    tokens = []
+    polymer_only = True
+    for residue in residues:
+        residue_name = safe_str(getattr(residue, "resname", residue)).strip().upper()
+        if is_aa(residue, modified=True) or is_nucleic(residue, modified=True):
+            tokens.append(three_to_one(residue_name, modified=True))
+        else:
+            polymer_only = False
+            tokens.append(residue_name or "UNK")
+    return "".join(tokens) if polymer_only else "-".join(tokens)
+
+
+def all_atom_coords(residues: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Return flattened coordinates for every atom in a residue iterable."""
+    coords = []
+    for residue in residues or []:
+        for atom in residue:
+            coords.append(atom.coord.astype(np.float32))
+    if not coords:
+        return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=bool)
+    return np.stack(coords, axis=0), np.ones(len(coords), dtype=bool)
+
+
+def residue_centroid_coords(residues: Any) -> tuple[np.ndarray, np.ndarray]:
+    """Return one centroid coordinate per residue and a residue-present mask."""
+    coords = []
+    masks = []
+    for residue in residues or []:
+        atom_coords_for_residue = [atom.coord.astype(np.float32) for atom in residue]
+        if atom_coords_for_residue:
+            coords.append(np.mean(np.stack(atom_coords_for_residue, axis=0), axis=0))
+            masks.append(True)
+        else:
+            coords.append(np.zeros(3, dtype=np.float32))
+            masks.append(False)
+    if not coords:
+        return np.zeros((0, 3), dtype=np.float32), np.zeros(0, dtype=bool)
+    return np.stack(coords, axis=0), np.asarray(masks, dtype=bool)
 
 
 def get_missing_residues(pdb_path, only_aa=False):

@@ -98,6 +98,7 @@ Antigen metadata:
 | `antigen_species` | Antigen species labels, when available.                                       |
 | `antigen_uniprot` | UniProt accession metadata, when available.                                                 |
 | `antigen_het_names` | HET residue names used for non-protein antigens.                              |
+| `antigen_sequences` | One-letter polymer antigen sequences or `-`-separated CCD codes for Hapten/carbohydrate antigens. |
 | `has_aa_antigen` | Whether any antigen type is protein or peptide.                               |
 
 Sequences and CDRs:
@@ -132,10 +133,10 @@ Coordinates:
 |---|---|
 | `heavy_ca_coords()` | `(coords, mask)` with shape `[residue, 3]` and `[residue]`. |
 | `light_ca_coords()` | `(coords, mask)` with shape `[residue, 3]` and `[residue]`. |
-| `antigen_ca_coords()` | Lists of `(coords, mask)` arrays for amino-acid antigens. |
+| `antigen_ca_coords(aa_only=False)` | Lists of `(coords, mask)` arrays. Protein/peptide antigens use CA atoms; Hapten/carbohydrate antigens use one centroid per residue. |
 | `heavy_atom_coords(atom_names=("N", "CA", "C", "O"))` | `(coords, mask)` with shape `[residue, atom, 3]` and `[residue, atom]`. |
 | `light_atom_coords(atom_names=("N", "CA", "C", "O"))` | `(coords, mask)` with shape `[residue, atom, 3]` and `[residue, atom]`. |
-| `antigen_atom_coords(atom_names=("N", "CA", "C", "O"))` | Lists of backbone coordinate and mask arrays for amino-acid antigens. |
+| `antigen_atom_coords(atom_names=("N", "CA", "C", "O"), aa_only=False)` | Lists of antigen coordinate and mask arrays. With `aa_only=False`, all antigen atoms are returned and `atom_names` is ignored so Hapten/carbohydrate antigens are included. With `aa_only=True`, only protein/peptide antigens are returned with the requested atom names. |
 
 ## `sable.TorchSableDataset`
 
@@ -161,8 +162,8 @@ Transforms are callables that receive an `Antibody`.
 | Transform | Output |
 |---|---|
 | `AsMetadataDict()` | Raw metadata dictionary. |
-| `ToCACoords(include_antigen=True, return_numpy=False)` | Heavy, light, and optional antigen CA coordinates. |
-| `ToBackboneAtoms(atom_names=("N", "CA", "C", "O"), include_antigen=False, return_numpy=False)` | Heavy, light, and optional antigen atom coordinates. |
+| `ToCACoords(include_antigen=True, aa_antigen_only=False, return_numpy=False)` | Heavy, light, and optional antigen representative coordinates. |
+| `ToBackboneAtoms(atom_names=("N", "CA", "C", "O"), include_antigen=False, aa_antigen_only=False, return_numpy=False)` | Heavy, light, and optional antigen atom coordinates. |
 | `SelectColumns(columns)` | Dictionary containing selected metadata columns. |
 | `Compose(transforms)` | Sequential transform composition. |
 
@@ -176,6 +177,7 @@ Transforms are callables that receive an `Antibody`.
 | `h_coords`, `h_mask` | Heavy-chain coordinates and mask. |
 | `l_coords`, `l_mask` | Light-chain coordinates and mask. |
 | `ag_coords`, `ag_mask` | Lists of antigen coordinate and mask tensors/arrays when `include_antigen=True`. |
+| `ag_sequences`, `ag_types`, `ag_chain_ids` | Antigen sequence/type/chain metadata when `include_antigen=True`. |
 | `atom_names` | Atom order for `ToBackboneAtoms`. |
 
 ## Collate

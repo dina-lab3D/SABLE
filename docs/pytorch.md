@@ -40,6 +40,8 @@ batch["ag_coords"]  # [batch, max_antigen_residues, 3]
 batch["ag_mask"]    # [batch, max_antigen_residues]
 ```
 
+Protein and peptide antigen coordinates use CA atoms. Hapten, carbohydrate, and other non-polymer antigens use one centroid per residue in `ToCACoords`, and `ag_sequences` contains CCD residue names separated by `-`.
+
 ## Backbone Atom Loader
 
 ```python
@@ -49,10 +51,10 @@ ds = TorchSableDataset(
     root="~/data/sable",
     split="train",
     synthetic=False,
-    transform=ToBackboneAtoms(atom_names=("N", "CA", "C", "O"), include_antigen=False),
+    transform=ToBackboneAtoms(atom_names=("N", "CA", "C", "O"), include_antigen=True),
 )
 ```
 
-`ToBackboneAtoms` returns coordinates with shape `[residue, atom, xyz]` before batching. After collation the heavy and light fields have shapes like `[batch, max_residue, atom, 3]`.
+`ToBackboneAtoms` returns heavy and light coordinates with shape `[residue, atom, xyz]` before batching. For antigens, the default `aa_antigen_only=False` returns all antigen atoms so Hapten and carbohydrate antigens are included. Set `aa_antigen_only=True` to keep only protein/peptide antigens with the requested backbone atom names.
 
 Protein structures have variable numbers of residues, so use `collate_antibodies` instead of PyTorch's default collate function for coordinate transforms.

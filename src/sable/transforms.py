@@ -30,6 +30,7 @@ class ToCACoords:
     """Convert an antibody to CA coordinates."""
 
     include_antigen: bool = True
+    aa_antigen_only: bool = False
     return_numpy: bool = False
 
     def __call__(self, antibody: Antibody) -> dict:
@@ -55,13 +56,16 @@ class ToCACoords:
             "l_mask": l_mask,
         }
         if self.include_antigen:
-            ag_coords_list, ag_mask_list = antibody.antigen_ca_coords()
+            ag_coords_list, ag_mask_list = antibody.antigen_ca_coords(aa_only=self.aa_antigen_only)
             if not self.return_numpy:
                 ag_coords_list = [torch.as_tensor(coords, dtype=torch.float32) for coords in ag_coords_list]
                 ag_mask_list = [torch.as_tensor(mask, dtype=torch.bool) for mask in ag_mask_list]
 
             return_dict["ag_coords"] = ag_coords_list
             return_dict["ag_mask"] = ag_mask_list
+            return_dict["ag_sequences"] = antibody.antigen_sequences
+            return_dict["ag_types"] = antibody.antigen_types
+            return_dict["ag_chain_ids"] = antibody.antigen_chain_ids
 
         return return_dict
 
@@ -72,6 +76,7 @@ class ToBackboneAtoms:
 
     atom_names: tuple[str, ...] = ("N", "CA", "C", "O")
     include_antigen: bool = False
+    aa_antigen_only: bool = False
     return_numpy: bool = False
 
     def __call__(self, antibody: Antibody) -> dict:
@@ -101,13 +106,19 @@ class ToBackboneAtoms:
         }
 
         if self.include_antigen:
-            ag_coords_list, ag_mask_list = antibody.antigen_atom_coords(atom_names=self.atom_names)
+            ag_coords_list, ag_mask_list = antibody.antigen_atom_coords(
+                atom_names=self.atom_names,
+                aa_only=self.aa_antigen_only,
+            )
             if not self.return_numpy:
                 ag_coords_list = [torch.as_tensor(coords, dtype=torch.float32) for coords in ag_coords_list]
                 ag_mask_list = [torch.as_tensor(mask, dtype=torch.bool) for mask in ag_mask_list]
 
             return_dict["ag_coords"] = ag_coords_list
             return_dict["ag_mask"] = ag_mask_list
+            return_dict["ag_sequences"] = antibody.antigen_sequences
+            return_dict["ag_types"] = antibody.antigen_types
+            return_dict["ag_chain_ids"] = antibody.antigen_chain_ids
 
         return return_dict
 

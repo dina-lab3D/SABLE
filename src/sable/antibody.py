@@ -8,7 +8,18 @@ from datetime import date
 import numpy as np
 
 from .constants import ANTIBODY_TYPE_LIST, ANTIGENS_TYPE_LIST, CDRS, CHAINS, REGIONS
-from .bio_utils import atom_coords, ca_coords, edit_distance, is_aa, load_biopython_structure, residue_distance, seq_identity
+from .bio_utils import (
+    all_atom_coords,
+    atom_coords,
+    bio_residues_to_seq,
+    ca_coords,
+    edit_distance,
+    is_aa,
+    load_biopython_structure,
+    residue_centroid_coords,
+    residue_distance,
+    seq_identity,
+)
 from .utils import contains_aa_antigen, is_aa_antigen, parse_bool, parse_index_tuple, safe_str, safe_str_list, unique_preserve_order
 
 
@@ -141,8 +152,7 @@ class Antibody:
 
     @property
     def antigen_sequences(self) -> list[str]:
-        # TODO: add option to get the antigen sequences
-        pass
+        return [bio_residues_to_seq(residues) for residues in self.antigen_residues]
 
 
     @property
@@ -280,12 +290,22 @@ class Antibody:
             ag_index = len(ag_chains_to_return)
             ag_type = ag_types[ag_index] if ag_index < len(ag_types) else ""
             ag_het_name = ag_het_names[ag_index] if ag_index < len(ag_het_names) else ""
-            het_names = {name.upper() for name in safe_str_list(ag_het_name) if name.upper() not in {"NA", "N/A"}}
+            het_names = {
+                name.strip().upper()
+                for part in safe_str_list(ag_het_name)
+                for name in part.replace(",", "|").replace(";", "|").split("|")
+                if name.strip().upper() not in {"", "NA", "N/A", "NONE", "NULL"}
+            }
             residues = list(self._structure[chain_id].get_residues())
             if is_aa_antigen(ag_type):
                 selected = [residue for residue in residues if is_aa(residue, modified=True)]
             else:
-                selected = [residue for residue in residues if not is_aa(residue, modified=True)]
+                selected = [
+                    residue
+                    for residue in residues
+                    if not is_aa(residue, modified=True)
+                    and residue.resname.strip().upper() not in {"HOH", "WAT", "DOD"}
+                ]
                 if het_names:
                     selected = [residue for residue in selected if residue.resname.upper() in het_names]
                 if chain_id in l_h_chain_ids:
@@ -418,12 +438,18 @@ class Antibody:
     ) -> tuple[np.ndarray, np.ndarray]:
         return atom_coords(self.light_residues, atom_names=atom_names)
 
-    def antigen_ca_coords(self) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    def antigen_ca_coords(self, aa_only: bool = False) -> tuple[list[np.ndarray], list[np.ndarray]]:
 
         ag_ca_coords = []
         ag_ca_masks = []
-        for aa_ag_chain in self.antigen_aa_residues:
-            c, m = ca_coords(aa_ag_chain)
+        for i, ag_chain in enumerate(self.antigen_residues):
+            ag_type = self.antigen_types[i] if i < len(self.antigen_types) else ""
+            if aa_only and not is_aa_antigen(ag_type):
+                continue
+            if is_aa_antigen(ag_type):
+                c, m = ca_coords(ag_chain)
+            else:
+                c, m = residue_centroid_coords(ag_chain)
             ag_ca_coords.append(c)
             ag_ca_masks.append(m)
 
@@ -432,12 +458,19 @@ class Antibody:
     def antigen_atom_coords(
         self,
         atom_names: Iterable[str] = ("N", "CA", "C", "O"),
+        aa_only=False,
     ) -> tuple[list[np.ndarray], list[np.ndarray]]:
 
         ag_atoms_coords = []
         ag_atoms_masks = []
-        for aa_ag_chain in self.antigen_aa_residues:
-            c, m = atom_coords(aa_ag_chain, atom_names=atom_names)
+        for i, ag_chain in enumerate(self.antigen_residues):
+            ag_type = self.antigen_types[i] if i < len(self.antigen_types) else ""
+            if aa_only:
+                if not is_aa_antigen(ag_type):
+                    continue
+                c, m = atom_coords(ag_chain, atom_names=atom_names)
+            else:
+                c, m = all_atom_coords(ag_chain)
             ag_atoms_coords.append(c)
             ag_atoms_masks.append(m)
 
