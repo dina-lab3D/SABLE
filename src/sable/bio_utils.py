@@ -132,8 +132,9 @@ def bio_residues_to_seq(residues) -> str:
     """Convert Biopython residues to a sequence-like antigen string.
 
     Amino-acid and nucleic-acid polymers are returned as one-letter sequences.
-    Non-polymer residues such as haptens and carbohydrates are returned as CCD
-    residue names separated by ``-``.
+    Residues missing from the coordinates and reconstructed from REMARK 465 are
+    represented in lower case. Non-polymer residues such as haptens and
+    carbohydrates are returned as CCD residue names separated by ``-``.
     """
     residues = list(residues or [])
     if not residues:
@@ -141,13 +142,28 @@ def bio_residues_to_seq(residues) -> str:
 
     tokens = []
     polymer_only = True
+
     for residue in residues:
-        residue_name = safe_str(getattr(residue, "resname", residue)).strip().upper()
-        if is_aa(residue, modified=True) or is_nucleic(residue, modified=True):
-            tokens.append(three_to_one(residue_name, modified=True))
+        residue_name = safe_str(
+            getattr(residue, "resname", residue)
+        ).strip().upper()
+
+        if is_aa(residue, modified=True) or is_nucleic(
+            residue, modified=True
+        ):
+            token = three_to_one(residue_name, modified=True)
+
+            if (
+                isinstance(residue, Residue)
+                and safe_str(residue.get_segid()).strip().lower() == "missing"
+            ):
+                token = token.lower()
+
+            tokens.append(token)
         else:
             polymer_only = False
             tokens.append(residue_name or "UNK")
+
     return "".join(tokens) if polymer_only else "-".join(tokens)
 
 
