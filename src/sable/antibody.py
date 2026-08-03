@@ -15,12 +15,23 @@ from .bio_utils import (
     ca_coords,
     edit_distance,
     is_aa,
+    is_nucleic,
     load_biopython_structure,
     residue_centroid_coords,
     residue_distance,
     seq_identity,
 )
-from .utils import contains_aa_antigen, is_aa_antigen, parse_bool, parse_index_tuple, safe_str, safe_str_list, unique_preserve_order
+from .utils import (
+    contains_aa_antigen,
+    is_aa_antigen,
+    is_nucleic_antigen,
+    parse_bool,
+    parse_index_tuple,
+    safe_aligned_str_list,
+    safe_str,
+    safe_str_list,
+    unique_preserve_order,
+)
 
 
 @dataclass
@@ -120,23 +131,36 @@ class Antibody:
     def antigen_chain_ids(self) -> list[str]:
         return safe_str_list(self.metadata.get("antigen_chain_id"))
 
+    def _aligned_antigen_values(self, field_name: str) -> list[str]:
+        """Return one positionally aligned metadata value per antigen chain."""
+        chain_ids = self.antigen_chain_ids
+        if not chain_ids:
+            return []
+        values = safe_aligned_str_list(self.metadata.get(field_name))
+        if not values:
+            return [""] * len(chain_ids)
+        if len(values) != len(chain_ids):
+            raise ValueError(
+                f"{field_name} has {len(values)} values but antigen_chain_id has "
+                f"{len(chain_ids)} values for entry {self.entry_id!r}"
+            )
+        return values
+
     @property
     def has_antigen(self) -> bool:
         return parse_bool(self.metadata.get("has_antigen")) or False
 
     @property
     def antigen_types(self) -> list[str]:
-        return safe_str_list(self.metadata.get("antigen_type"))
-
+        return self._aligned_antigen_values("antigen_type")
 
     @property
     def antigen_names(self) -> list[str]:
-        return safe_str_list(self.metadata.get("antigen_name"))
-
+        return self._aligned_antigen_values("antigen_name")
 
     @property
     def antigen_species(self) -> list[str]:
-        return safe_str_list(self.metadata.get("antigen_species"))
+        return self._aligned_antigen_values("antigen_species")
 
     @property
     def antigen_uniprot(self) -> str:
@@ -144,7 +168,7 @@ class Antibody:
 
     @property
     def antigen_het_names(self) -> list[str]:
-        return safe_str_list(self.metadata.get("antigen_het_name"))
+        return self._aligned_antigen_values("antigen_het_name")
 
     @property
     def heavy_sequence(self) -> str:
@@ -152,8 +176,17 @@ class Antibody:
 
     @property
     def antigen_sequences(self) -> list[str]:
-        return [bio_residues_to_seq(residues) for residues in self.antigen_residues]
-
+        sequences = []
+        for antigen_type, residues in zip(self.antigen_types, self.antigen_residues):
+            if is_aa_antigen(antigen_type) or is_nucleic_antigen(antigen_type):
+                sequence = bio_residues_to_seq(residues)
+            else:
+                sequence = "-".join(
+                    safe_str(residue.resname).strip().upper() or "UNK"
+                    for residue in residues
+                )
+            sequences.append(sequence)
+        return sequences
 
     @property
     def light_sequence(self) -> str:
@@ -230,25 +263,59 @@ class Antibody:
             raise ValueError(f"region must be one of {REGIONS}")
         return parse_index_tuple(self.metadata.get(f"{chain}_{region}_indices"))
 
-    @property
-    def heavy_residues(self):
-        chain_id = self.heavy_chain_id
+    def _domain_residues(self, chain: str):
+        """Return H or L residues, separating domains on a shared scFv chain."""
+        chain = chain.upper()
+        if chain not in CHAINS:
+            raise ValueError(f"chain must be one of {CHAINS}")
+
+        if chain == "H":
+            chain_id = self.heavy_chain_id
+            target_sequence = self.heavy_sequence
+        else:
+            chain_id = self.light_chain_id
+            target_sequence = self.light_sequence
+
         if not chain_id:
             return []
         self._structure = self.load_structure()
         if chain_id not in self._structure:
             return []
-        return [residue for residue in self._structure[chain_id].get_residues() if is_aa(residue, modified=True)]
+
+        residues = [
+            residue
+            for residue in self._structure[chain_id].get_residues()
+            if is_aa(residue, modified=True)
+        ]
+        if self.heavy_chain_id != self.light_chain_id:
+            return residues
+
+        full_sequence = bio_residues_to_seq(residues).upper()
+        target_sequence = safe_str(target_sequence).strip().upper()
+        if not target_sequence:
+            return []
+
+        starts = [
+            start
+            for start in range(len(full_sequence) - len(target_sequence) + 1)
+            if full_sequence.startswith(target_sequence, start)
+        ]
+        if len(starts) != 1:
+            raise RuntimeError(
+                f"Could not uniquely locate {chain}-chain sequence in shared PDB "
+                f"chain {chain_id!r} for entry {self.entry_id!r}; "
+                f"found {len(starts)} matches"
+            )
+        start = starts[0]
+        return residues[start : start + len(target_sequence)]
+
+    @property
+    def heavy_residues(self):
+        return self._domain_residues("H")
 
     @property
     def light_residues(self):
-        chain_id = self.light_chain_id
-        if not chain_id:
-            return []
-        self._structure = self.load_structure()
-        if chain_id not in self._structure:
-            return []
-        return [residue for residue in self._structure[chain_id].get_residues() if is_aa(residue, modified=True)]
+        return self._domain_residues("L")
 
     def region_residues(self, chain: str, region: str):
         """Return amino-acid residues corresponding to a named region."""
@@ -262,61 +329,70 @@ class Antibody:
         if indices is None:
             return []
         start, end = indices
-
-        self._structure = self.load_structure()
-
-        chain_id = self.heavy_chain_id if chain == "H" else self.light_chain_id
-        if not chain_id:
-            return []
-        if chain_id not in self._structure:
-            return []
-        residues = [residue for residue in self._structure[chain_id].get_residues() if is_aa(residue, modified=True)]
+        residues = self.heavy_residues if chain == "H" else self.light_residues
         return residues[start:end]
 
     @property
     def antigen_residues(self):
         ag_chain_ids = self.antigen_chain_ids
-        l_h_chain_ids = self.chain_ids(include_antigen=False)
         if not ag_chain_ids:
             return []
+
         self._structure = self.load_structure()
-        ag_chains_to_return = []
+        antibody_chain_ids = self.chain_ids(include_antigen=False)
         ag_types = self.antigen_types
         ag_het_names = self.antigen_het_names
-        for chain_id in ag_chain_ids:
+        antigen_groups = []
+
+        for ag_index, chain_id in enumerate(ag_chain_ids):
             if chain_id not in self._structure:
-                ag_chains_to_return.append([])
+                antigen_groups.append([])
                 continue
-            ag_index = len(ag_chains_to_return)
-            ag_type = ag_types[ag_index] if ag_index < len(ag_types) else ""
-            ag_het_name = ag_het_names[ag_index] if ag_index < len(ag_het_names) else ""
+
+            ag_type = ag_types[ag_index]
+            ag_het_name = ag_het_names[ag_index]
             het_names = {
                 name.strip().upper()
-                for part in safe_str_list(ag_het_name)
-                for name in part.replace(",", "|").replace(";", "|").split("|")
+                for name in safe_str(ag_het_name)
+                .replace(",", "|")
+                .replace(";", "|")
+                .split("|")
                 if name.strip().upper() not in {"", "NA", "N/A", "NONE", "NULL"}
             }
             residues = list(self._structure[chain_id].get_residues())
+
             if is_aa_antigen(ag_type):
-                selected = [residue for residue in residues if is_aa(residue, modified=True)]
+                selected = [
+                    residue for residue in residues if is_aa(residue, modified=True)
+                ]
+            elif is_nucleic_antigen(ag_type):
+                selected = [
+                    residue for residue in residues if is_nucleic(residue, modified=True)
+                ]
             else:
                 selected = [
                     residue
                     for residue in residues
-                    if not is_aa(residue, modified=True)
+                    if (
+                        not is_aa(residue, modified=True)
+                        or bool(safe_str(residue.id[0]).strip())
+                    )
                     and residue.resname.strip().upper() not in {"HOH", "WAT", "DOD"}
                 ]
                 if het_names:
-                    selected = [residue for residue in selected if residue.resname.upper() in het_names]
-                if chain_id in l_h_chain_ids:
                     selected = [
                         residue
                         for residue in selected
-                        if residue.id[0].strip() and not is_aa(residue, modified=True)
+                        if residue.resname.strip().upper() in het_names
                     ]
-            ag_chains_to_return.append(selected)
+                if chain_id in antibody_chain_ids:
+                    selected = [
+                        residue for residue in selected if safe_str(residue.id[0]).strip()
+                    ]
 
-        return ag_chains_to_return
+            antigen_groups.append(selected)
+
+        return antigen_groups
 
     @property
     def antigen_aa_residues(self):

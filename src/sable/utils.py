@@ -121,6 +121,18 @@ def safe_str_list(value: Any) -> list[str]:
         return []
     return [x.strip() for x in raw.split(SPLIT_CHAR) if x.strip()]
 
+
+def safe_aligned_str_list(value: Any) -> list[str]:
+    """Split an aligned metadata field while preserving empty positions."""
+    if isinstance(value, (list, tuple)):
+        return [safe_str(item).strip() for item in value]
+    raw = safe_str(value)
+    if raw == "":
+        return []
+    return [part.strip() for part in raw.split(SPLIT_CHAR)]
+
+
+
 def unique_preserve_order(values: Iterable[Any]) -> list[Any]:
     seen: set[Any] = set()
     out = []
@@ -133,6 +145,14 @@ def unique_preserve_order(values: Iterable[Any]) -> list[Any]:
 
 def is_aa_antigen(antigen_type: str) -> bool:
     antigen_type = antigen_type.lower().strip()
+
+
+def is_nucleic_antigen(antigen_type: str) -> bool:
+    """Return whether a metadata antigen type represents DNA or RNA."""
+    normalized = antigen_type.lower().strip().replace("_", " ").replace("-", " ")
+    return normalized in {"dna", "rna", "nucleic acid", "nucleic acids"}
+
+
     return antigen_type == "protein" or antigen_type == "peptide"
 
 def contains_aa_antigen(antigen_list: list[str]) -> bool:

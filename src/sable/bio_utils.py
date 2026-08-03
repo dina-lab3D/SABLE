@@ -6,7 +6,13 @@ from Bio.PDB import MMCIFParser
 from Bio.PDB import PDBParser
 from Bio import Align
 from Bio.PDB.Polypeptide import is_aa as biopython_is_aa
-from Bio.PDB.Polypeptide import protein_letters_3to1, protein_letters_3to1_extended
+from Bio.PDB.Polypeptide import is_nucleic as biopython_is_nucleic
+from Bio.PDB.Polypeptide import (
+    nucleic_letters_3to1,
+    nucleic_letters_3to1_extended,
+    protein_letters_3to1,
+    protein_letters_3to1_extended,
+)
 from Bio.PDB.Residue import Residue
 from Bio.PDB.Chain import Chain
 from Bio.PDB.Model import Model
@@ -17,7 +23,7 @@ import pandas as pd
 
 from .utils import safe_str
 
-NUCLEIC_LETTERS_3TO1 = {
+NUCLEIC_PARENT_BASE = {
     "A": "A",
     "C": "C",
     "G": "G",
@@ -33,6 +39,9 @@ NUCLEIC_LETTERS_3TO1 = {
     "GUA": "G",
     "THY": "T",
     "URA": "U",
+    # Inosine and deoxyinosine are represented by their canonical parent purine.
+    "I": "G",
+    "DI": "G",
 }
 
 
@@ -86,34 +95,65 @@ def residue_distance(residue1, residue2) -> float:
 def is_aa(residue, modified=True) -> bool:
     """Return whether a residue or residue name is an amino acid.
 
-    When ``modified`` is true, Biopython's extended amino-acid table is used so
-    common modified residues are treated as amino-acid residues.
+    ATOM-style ``UNK`` residues are retained as unresolved protein positions.
+    Synthetic missing ``UNK`` residues reconstructed from ``REMARK 465`` are
+    also retained so they can be represented as lower-case ``x``.
     """
     if isinstance(residue, Residue):
+        residue_name = safe_str(residue.resname).strip().upper()
+        if residue_name == "UNK":
+            hetero_flag = safe_str(residue.id[0]).strip()
+            is_missing = safe_str(residue.get_segid()).strip().lower() == "missing"
+            return not hetero_flag or is_missing
         return biopython_is_aa(residue, standard=not modified)
+
     residue_name = safe_str(residue).strip().upper()
     if not residue_name:
         return False
     return biopython_is_aa(residue_name, standard=not modified)
 
+
+def _padded_nucleic_code(residue_name: str) -> str:
+    """Return the three-character form used by Biopython nucleotide tables."""
+    return residue_name if len(residue_name) >= 3 else residue_name.ljust(3)
+
+
+
 def is_nucleic(residue, modified=True) -> bool:
     """Return whether a residue or residue name is a nucleic acid.
 
-    When ``modified`` is true, Biopython's extended nucleic acid table is used so
-    common modified residues are treated as nucleic acid residues.
+    Biopython's extended nucleotide definitions are used for modified CCD codes.
+    Explicit parent-base aliases cover standard long names and inosine codes
+    that are absent from Biopython's mapping.
     """
-    residue_name = safe_str(residue.resname if isinstance(residue, Residue) else residue).strip().upper()
+    residue_name = safe_str(
+        residue.resname if isinstance(residue, Residue) else residue
+    ).strip().upper()
     if not residue_name:
         return False
-    return residue_name in NUCLEIC_LETTERS_3TO1
+    if residue_name in NUCLEIC_PARENT_BASE:
+        return True
+    if isinstance(residue, Residue):
+        return biopython_is_nucleic(residue, standard=not modified)
+    return biopython_is_nucleic(
+        _padded_nucleic_code(residue_name), standard=not modified
+    )
+
+
+def nucleic_to_one(residue_code, modified=True) -> str:
+    """Convert a standard or modified nucleotide CCD code to one letter."""
+    code = safe_str(residue_code).strip().upper()
+    if not code:
+        return "X"
+    if code in NUCLEIC_PARENT_BASE:
+        return NUCLEIC_PARENT_BASE[code]
+    table = nucleic_letters_3to1_extended if modified else nucleic_letters_3to1
+    padded = _padded_nucleic_code(code)
+    return table.get(code, table.get(padded, "X"))
 
 
 def three_to_one(three_letter_code, modified=True) -> str:
-    """Convert a three-letter amino-acid code to a one-letter code.
-
-    Unknown residues return ``"X"``. Modified amino acids are converted when
-    Biopython provides an extended-table mapping and ``modified`` is true.
-    """
+    """Convert an amino-acid or nucleotide residue code to one letter."""
     code = safe_str(three_letter_code).strip().upper()
     if not code:
         return "X"
@@ -121,12 +161,10 @@ def three_to_one(three_letter_code, modified=True) -> str:
         return code
     if is_aa(code, modified=modified):
         table = protein_letters_3to1_extended if modified else protein_letters_3to1
-    elif is_nucleic(code, modified=modified):
-        table = NUCLEIC_LETTERS_3TO1
-    else:
-        return "X"
-    return table.get(code, "X")
-
+        return table.get(code, "X")
+    if is_nucleic(code, modified=modified):
+        return nucleic_to_one(code, modified=modified)
+    return "X"
 
 def bio_residues_to_seq(residues) -> str:
     """Convert Biopython residues to a sequence-like antigen string.
@@ -144,25 +182,23 @@ def bio_residues_to_seq(residues) -> str:
     polymer_only = True
 
     for residue in residues:
-        residue_name = safe_str(
-            getattr(residue, "resname", residue)
-        ).strip().upper()
+        residue_name = safe_str(getattr(residue, "resname", residue)).strip().upper()
 
-        if is_aa(residue, modified=True) or is_nucleic(
-            residue, modified=True
-        ):
+        if is_aa(residue, modified=True):
             token = three_to_one(residue_name, modified=True)
-
-            if (
-                isinstance(residue, Residue)
-                and safe_str(residue.get_segid()).strip().lower() == "missing"
-            ):
-                token = token.lower()
-
-            tokens.append(token)
+        elif is_nucleic(residue, modified=True):
+            token = nucleic_to_one(residue_name, modified=True)
         else:
             polymer_only = False
             tokens.append(residue_name or "UNK")
+            continue
+
+        if (
+            isinstance(residue, Residue)
+            and safe_str(residue.get_segid()).strip().lower() == "missing"
+        ):
+            token = token.lower()
+        tokens.append(token)
 
     return "".join(tokens) if polymer_only else "-".join(tokens)
 
