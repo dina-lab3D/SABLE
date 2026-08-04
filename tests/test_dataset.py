@@ -9,7 +9,7 @@ from sable.torch import AntibodyDataset as TorchModuleAntibodyDataset
 
 def _write_example_release(tmp_path: Path) -> Path:
     repo = Path(__file__).resolve().parents[1]
-    release = tmp_path / "sable_v0.1.0"
+    release = tmp_path / "sable_v0.2.0"
     (release / "metadata").mkdir(parents=True)
     src = repo / "data" / "sable_metadata_example.csv"
     dst = release / "metadata" / "metadata.csv"
@@ -64,6 +64,13 @@ def test_antibody_boolean_and_numeric_helpers():
             "sum_missing": "",
             "H_sequence": "ABCDE",
             "L_sequence": "FG",
+            "antigen_sequence": "AAA|NAG",
+            "antigen_chain_id": "A|B",
+            "antigen_type": "protein|Hapten",
+            "antigen_ptm": "0.91",
+            "antigen_iptm": "0.82",
+            "antigen_min_pae": "1.7",
+            "closest_train_h_cdr3_distance": "3",
         },
         root="/tmp",
     )
@@ -74,4 +81,10 @@ def test_antibody_boolean_and_numeric_helpers():
     assert ab.has_antigen
     assert ab.max_missing_gap == 0
     assert ab.sum_missing == 0
+    assert ab.antigen_sequence == "AAA|NAG"
+    assert ab.antigen_sequences == ["AAA", "NAG"]
+    assert ab.antigen_ptm == 0.91
+    assert ab.antigen_iptm == 0.82
+    assert ab.antigen_min_pae == 1.7
+    assert ab.closest_train_h_cdr3_distance == 3.0
     assert len(ab) == 7

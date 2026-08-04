@@ -1,6 +1,92 @@
-import numpy as np
+from pathlib import Path
+import importlib
 
-from sable.evaluation import aligned_rmsd, dockq_score, kabsch_align, rmsd, sequence_recovery
+import numpy as np
+from Bio.PDB import PDBParser
+from Bio.PDB.Atom import Atom
+from Bio.PDB.Chain import Chain
+from Bio.PDB.Model import Model
+from Bio.PDB.Residue import Residue
+
+from sable.antibody import Antibody
+from sable.dockq import official_dockq, sequence_alignment_pairs
+from sable.evaluation import (
+    aligned_rmsd,
+    antibody_chain_aligned_rmsd,
+    cdr_rmsd_after_framework_alignment,
+    dockq_score,
+    kabsch_align,
+    rmsd,
+    sequence_recovery,
+)
+
+
+AA3 = {
+    "A": "ALA",
+    "C": "CYS",
+    "D": "ASP",
+    "E": "GLU",
+    "F": "PHE",
+    "G": "GLY",
+    "H": "HIS",
+    "I": "ILE",
+    "K": "LYS",
+    "X": "UNK",
+}
+
+
+def _residue(letter: str, index: int, coordinate) -> Residue:
+    residue = Residue((" ", index, " "), AA3[letter], "")
+    residue.add(
+        Atom(
+            "CA",
+            np.asarray(coordinate, dtype=np.float32),
+            0.0,
+            1.0,
+            " ",
+            "CA",
+            index,
+            element="C",
+        )
+    )
+    return residue
+
+
+def _model(chains: dict[str, tuple[str, np.ndarray]]) -> Model:
+    model = Model(0)
+    serial = 1
+    for chain_id, (sequence, coordinates) in chains.items():
+        chain = Chain(chain_id)
+        for letter, coordinate in zip(sequence, coordinates):
+            chain.add(_residue(letter, serial, coordinate))
+            serial += 1
+        model.add(chain)
+    return model
+
+
+def _antibody(model: Model, *, h_sequence: str, antigen_sequence: str = "") -> Antibody:
+    metadata = {
+        "entry_id": "example",
+        "H_chain_id": "H",
+        "L_chain_id": "",
+        "H_sequence": h_sequence,
+        "L_sequence": "",
+        "H_FR1_indices": (0, 2),
+        "H_CDR1_indices": (2, 3),
+        "H_FR2_indices": (3, 4),
+        "H_CDR2_indices": (4, 5),
+        "H_FR3_indices": (5, 7),
+        "H_CDR3_indices": (7, 8),
+        "H_FR4_indices": (8, 9),
+        "has_antigen": bool(antigen_sequence),
+        "antigen_chain_id": "A" if antigen_sequence else "",
+        "antigen_type": "protein" if antigen_sequence else "",
+        "antigen_sequence": antigen_sequence,
+        "antigen_het_name": "",
+    }
+    antibody = Antibody(metadata, root=".")
+    antibody._structure = model
+    return antibody
 
 
 def test_aligned_rmsd_removes_rigid_transform():
@@ -24,6 +110,122 @@ def test_aligned_rmsd_removes_rigid_transform():
     assert rmsd(reference, prediction) > 1.0
     assert aligned_rmsd(reference, prediction) < 1e-10
     assert kabsch_align(reference, prediction).n_aligned == len(reference)
+
+
+def test_sequence_mapped_chain_rmsd_ignores_prediction_insertion():
+    sequence = "ACDEFGHIK"
+    reference_coordinates = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 1.0, 0.0],
+            [1.0, 0.0, 1.0],
+            [0.0, 1.0, 1.0],
+            [2.0, 1.0, 0.0],
+            [2.0, 0.0, 1.0],
+        ]
+    )
+    rotation = np.array(
+        [
+            [0.0, -1.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    translation = np.array([4.0, -3.0, 2.0])
+    transformed = reference_coordinates @ rotation + translation
+    prediction_coordinates = np.insert(transformed, 2, [50.0, 50.0, 50.0], axis=0)
+
+    reference = _antibody(_model({"H": (sequence, reference_coordinates)}), h_sequence=sequence)
+    prediction = _antibody(
+        _model({"H": ("ACXDEFGHIK", prediction_coordinates)}),
+        h_sequence=sequence,
+    )
+
+    assert antibody_chain_aligned_rmsd(reference, prediction, "H") < 1e-6
+
+
+def test_framework_aligned_cdr_rmsd_matches_figure5_convention():
+    sequence = "ACDEFGHIK"
+    reference_coordinates = np.array(
+        [
+            [0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0],
+            [1.0, 1.0, 0.0],
+            [1.0, 0.0, 1.0],
+            [0.0, 1.0, 1.0],
+            [2.0, 1.0, 0.0],
+            [2.0, 0.0, 1.0],
+        ]
+    )
+    prediction_coordinates = reference_coordinates.copy()
+    prediction_coordinates[7] += np.array([0.0, 0.0, 2.0])
+
+    reference = _antibody(_model({"H": (sequence, reference_coordinates)}), h_sequence=sequence)
+    prediction = _antibody(_model({"H": (sequence, prediction_coordinates)}), h_sequence=sequence)
+
+    assert np.isclose(
+        cdr_rmsd_after_framework_alignment(reference, prediction, chain="H", cdr=3),
+        2.0,
+        atol=1e-6,
+    )
+
+
+def test_dockq_uses_residue_paired_merged_official_workflow(monkeypatch):
+    h_sequence = "ACDE"
+    antigen_sequence = "FGH"
+    heavy_coordinates = np.array(
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    )
+    antigen_coordinates = np.array(
+        [[2.0, 0.0, 0.0], [2.0, 1.0, 0.0], [2.0, 0.0, 1.0]]
+    )
+    reference = _antibody(
+        _model({"H": (h_sequence, heavy_coordinates), "A": (antigen_sequence, antigen_coordinates)}),
+        h_sequence=h_sequence,
+        antigen_sequence=antigen_sequence,
+    )
+    prediction = _antibody(
+        _model({"H": (h_sequence, heavy_coordinates + 5.0), "A": (antigen_sequence, antigen_coordinates + 5.0)}),
+        h_sequence=h_sequence,
+        antigen_sequence=antigen_sequence,
+    )
+
+    observed = {}
+
+    def fake_load_pdb(path):
+        return PDBParser(QUIET=True).get_structure(Path(path).stem, path)[0]
+
+    def fake_run_all(model, native, chain_map):
+        observed["chain_map"] = dict(chain_map)
+        observed["model_chains"] = [chain.id for chain in model]
+        observed["native_chains"] = [chain.id for chain in native]
+        return {("receptor", "ligand"): {"DockQ": 0.75, "iRMSD": 1.2, "LRMSD": 2.3, "fnat": 0.8}}, None
+
+    dockq_module = importlib.import_module("sable.dockq")
+    monkeypatch.setattr(
+        dockq_module, "_import_dockq", lambda _path=None: (fake_load_pdb, fake_run_all)
+    )
+    result = official_dockq(reference, prediction)
+
+    assert result["dockq"] == 0.75
+    assert result["dockq_irmsd"] == 1.2
+    assert result["dockq_lrmsd"] == 2.3
+    assert result["dockq_fnat"] == 0.8
+    assert len(result["dockq_pairing_records"]) == 2
+    assert observed["chain_map"] == {"A": "A", "B": "B"}
+
+
+def test_figure5_dockq_alignment_scoring():
+    pairs, metrics = sequence_alignment_pairs("ACDE", "ACXDE")
+    assert pairs == [(0, 0), (1, 1), (2, 3), (3, 4)]
+    assert metrics["matches"] == 4
+    assert metrics["target_coverage"] == 100.0
+    assert metrics["candidate_coverage"] == 80.0
 
 
 def test_sequence_recovery_counts_missing_prediction_positions_as_wrong():

@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import shutil
+import stat
 import tarfile
 import zipfile
-from pathlib import Path
-from typing import Any
+from pathlib import Path, PurePosixPath
+from typing import Any, BinaryIO
 
 from .constants import RELEASE_PREFIX_TEMPLATE
 from .utils import atomic_copy, ensure_dir, read_json, sha256_file, write_json
@@ -36,6 +37,21 @@ def read_checksums(path: str | Path) -> dict[str, str]:
     return checksums
 
 
+def _safe_relative_destination(root: Path, name: str) -> Path:
+    """Return an archive/checksum target confined to ``root``."""
+    normalized = PurePosixPath(str(name).replace("\\", "/"))
+    if normalized.is_absolute() or not normalized.parts:
+        raise RuntimeError(f"Unsafe absolute or empty path: {name!r}")
+    if any(part in {"", ".", ".."} for part in normalized.parts):
+        raise RuntimeError(f"Unsafe relative path: {name!r}")
+    destination = root.joinpath(*normalized.parts)
+    try:
+        destination.resolve().relative_to(root.resolve())
+    except ValueError as exc:
+        raise RuntimeError(f"Path escapes target directory: {name!r}") from exc
+    return destination
+
+
 def validate_flat_checksums(zenodo_dir: str | Path, version: str) -> list[str]:
     root = Path(zenodo_dir)
     prefix = release_prefix(version)
@@ -45,7 +61,11 @@ def validate_flat_checksums(zenodo_dir: str | Path, version: str) -> list[str]:
     expected = read_checksums(checksum_path)
     errors: list[str] = []
     for filename, expected_hash in expected.items():
-        path = root / filename
+        try:
+            path = _safe_relative_destination(root, filename)
+        except RuntimeError as exc:
+            errors.append(f"Unsafe file listed in checksums: {filename}: {exc}")
+            continue
         if not path.exists():
             errors.append(f"Missing file listed in checksums: {filename}")
             continue
@@ -55,23 +75,51 @@ def validate_flat_checksums(zenodo_dir: str | Path, version: str) -> list[str]:
     return errors
 
 
+def _copy_archive_stream(source: BinaryIO, destination: Path) -> None:
+    ensure_dir(destination.parent)
+    with destination.open("wb") as output:
+        shutil.copyfileobj(source, output)
+
+
+def _extract_zip_safely(path: Path, target_root: Path) -> None:
+    with zipfile.ZipFile(path) as archive:
+        for info in archive.infolist():
+            destination = _safe_relative_destination(target_root, info.filename)
+            unix_mode = (info.external_attr >> 16) & 0o170000
+            if stat.S_ISLNK(unix_mode):
+                raise RuntimeError(f"Symbolic links are not allowed in archive {path}: {info.filename}")
+            if info.is_dir():
+                ensure_dir(destination)
+                continue
+            with archive.open(info, "r") as source:
+                _copy_archive_stream(source, destination)
+
+
+def _extract_tar_safely(path: Path, target_root: Path) -> None:
+    with tarfile.open(path, "r:gz") as archive:
+        for member in archive.getmembers():
+            destination = _safe_relative_destination(target_root, member.name)
+            if member.isdir():
+                ensure_dir(destination)
+                continue
+            if not member.isfile():
+                raise RuntimeError(
+                    f"Only regular files and directories are allowed in archive {path}: "
+                    f"{member.name}"
+                )
+            source = archive.extractfile(member)
+            if source is None:
+                raise RuntimeError(f"Could not read archive member {member.name!r} from {path}")
+            with source:
+                _copy_archive_stream(source, destination)
+
+
 def _extract_archive(path: Path, target_root: Path) -> None:
+    """Extract a supported release archive without path or link traversal."""
     if path.suffix == ".zip":
-        with zipfile.ZipFile(path) as zf:
-            zf.extractall(target_root)
+        _extract_zip_safely(path, target_root)
     elif path.name.endswith(".tar.gz") or path.name.endswith(".tgz"):
-        with tarfile.open(path, "r:gz") as tf:
-            def is_within_directory(directory: Path, target: Path) -> bool:
-                try:
-                    target.resolve().relative_to(directory.resolve())
-                    return True
-                except ValueError:
-                    return False
-            for member in tf.getmembers():
-                member_path = target_root / member.name
-                if not is_within_directory(target_root, member_path):
-                    raise RuntimeError(f"Unsafe path in archive {path}: {member.name}")
-            tf.extractall(target_root)
+        _extract_tar_safely(path, target_root)
     else:
         raise ValueError(f"Unsupported archive format: {path}")
 

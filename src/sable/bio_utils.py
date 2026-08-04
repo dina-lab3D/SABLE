@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any, Iterable
 from Bio.PDB import MMCIFParser
 from Bio.PDB import PDBParser
-from Bio import Align
 from Bio.PDB.Polypeptide import is_aa as biopython_is_aa
 from Bio.PDB.Polypeptide import is_nucleic as biopython_is_nucleic
 from Bio.PDB.Polypeptide import (
@@ -21,6 +20,7 @@ from Bio.PDB.Model import Model
 import numpy as np
 import pandas as pd
 
+from .similarity import sequence_identity as _sable_sequence_identity
 from .utils import safe_str
 
 NUCLEIC_PARENT_BASE = {
@@ -46,39 +46,52 @@ NUCLEIC_PARENT_BASE = {
 
 
 def seq_identity(seq_1: str, seq_2: str, aligner: Any = None) -> float:
-    """Return global pairwise sequence identity as a percentage.
+    """Return the exact score/shorter-length identity used by SABLE."""
+    return _sable_sequence_identity(seq_1, seq_2, aligner=aligner)
 
-    Identity is computed over the aligned residue pairs and normalized by the
-    shorter input sequence. Empty inputs return ``0.0``.
+
+def needleman_wunsch_mapping(
+    metadata_sequence: str,
+    residue_sequence: str,
+) -> dict[int, int]:
+    """Map metadata positions to residue positions exactly as Figure 5.
+
+    The global dynamic program uses match=2, mismatch=-1 and gap=-2 with
+    deterministic diagonal/up/left tie breaking.
     """
-    if not seq_1 or not seq_2:
-        return 0.0
-    if aligner is None:
-        aligner = Align.PairwiseAligner()
-        aligner.mode = "global"
-    seq_1 = seq_1.upper()
-    seq_2 = seq_2.upper()
-    best_alignment = aligner.align(seq_1, seq_2)[0]
-    matches = 0
-    for (start_1, end_1), (start_2, end_2) in zip(*best_alignment.aligned):
-        span = min(end_1 - start_1, end_2 - start_2)
-        matches += sum(seq_1[start_1 + offset] == seq_2[start_2 + offset] for offset in range(span))
-    return (matches / min(len(seq_1), len(seq_2))) * 100
-
-
-def edit_distance(seq_1: str, seq_2: str) -> int:
-    """Return the Levenshtein edit distance between two sequences."""
-    if seq_1 == "":
-        return len(seq_2)
-    if seq_2 == "":
-        return len(seq_1)
-    previous = list(range(len(seq_2) + 1))
-    for i, char_1 in enumerate(seq_1, start=1):
-        current = [i]
-        for j, char_2 in enumerate(seq_2, start=1):
-            current.append(min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + (char_1.upper() != char_2.upper()),))
-        previous = current
-    return previous[-1]
+    first = safe_str(metadata_sequence).upper()
+    second = safe_str(residue_sequence).upper()
+    m, n = len(first), len(second)
+    match, mismatch, gap = 2, -1, -2
+    score = np.zeros((m + 1, n + 1), dtype=np.int16)
+    trace = np.zeros((m + 1, n + 1), dtype=np.uint8)
+    score[:, 0] = np.arange(m + 1, dtype=np.int16) * gap
+    score[0, :] = np.arange(n + 1, dtype=np.int16) * gap
+    trace[1:, 0] = 1
+    trace[0, 1:] = 2
+    for i in range(1, m + 1):
+        for j in range(1, n + 1):
+            diagonal = int(score[i - 1, j - 1]) + (
+                match if first[i - 1] == second[j - 1] else mismatch
+            )
+            up = int(score[i - 1, j]) + gap
+            left = int(score[i, j - 1]) + gap
+            best = max(diagonal, up, left)
+            score[i, j] = best
+            trace[i, j] = 0 if diagonal == best else (1 if up == best else 2)
+    mapping: dict[int, int] = {}
+    i, j = m, n
+    while i > 0 or j > 0:
+        direction = int(trace[i, j])
+        if i > 0 and j > 0 and direction == 0:
+            mapping[i - 1] = j - 1
+            i -= 1
+            j -= 1
+        elif i > 0 and (j == 0 or direction == 1):
+            i -= 1
+        else:
+            j -= 1
+    return mapping
 
 
 def residue_distance(residue1, residue2) -> float:
@@ -165,6 +178,7 @@ def three_to_one(three_letter_code, modified=True) -> str:
     if is_nucleic(code, modified=modified):
         return nucleic_to_one(code, modified=modified)
     return "X"
+
 
 def bio_residues_to_seq(residues) -> str:
     """Convert Biopython residues to a sequence-like antigen string.
@@ -308,6 +322,7 @@ def get_full_residues(residues, missing_residues):
 
     return new_chain
 
+
 def load_biopython_structure(path: str | Path, include_missing_res=True):
     """Load the first model from a PDB/mmCIF file with optional missing residues."""
 
@@ -378,3 +393,79 @@ def ca_coords(chain_obj: Any) -> tuple[np.ndarray, np.ndarray]:
     """Return CA coordinates and a per-residue CA-present mask."""
     coords, mask = atom_coords(chain_obj, atom_names=("CA",))
     return coords[:, 0, :], mask[:, 0]
+
+def metadata_indexed_atom_coords(
+    residues: Iterable[Any],
+    metadata_sequence: str,
+    atom_names: Iterable[str] = ("N", "CA", "C", "O"),
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return atom coordinates indexed by the released metadata sequence.
+
+    Coordinate tensors always have one leading position per metadata residue.
+    Missing or unmapped atoms are represented by zeros and a false mask.
+    """
+    residue_list = list(residues or [])
+    names = tuple(atom_names)
+    metadata = safe_str(metadata_sequence)
+    coordinates = np.zeros((len(metadata), len(names), 3), dtype=np.float32)
+    mask = np.zeros((len(metadata), len(names)), dtype=bool)
+    if not metadata or not residue_list:
+        return coordinates, mask
+    residue_sequence = bio_residues_to_seq(residue_list)
+    if len(metadata) == len(residue_sequence) and metadata.upper() == residue_sequence.upper():
+        mapping = {index: index for index in range(len(metadata))}
+    else:
+        mapping = needleman_wunsch_mapping(metadata, residue_sequence)
+    for metadata_index, residue_index in mapping.items():
+        if metadata_index >= len(metadata) or residue_index >= len(residue_list):
+            continue
+        residue = residue_list[residue_index]
+        for atom_index, atom_name in enumerate(names):
+            if atom_name not in residue:
+                continue
+            coordinate = np.asarray(residue[atom_name].coord, dtype=np.float32)
+            if np.isfinite(coordinate).all():
+                coordinates[metadata_index, atom_index] = coordinate
+                mask[metadata_index, atom_index] = True
+    return coordinates, mask
+
+
+def metadata_indexed_ca_coords(
+    residues: Iterable[Any],
+    metadata_sequence: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return metadata-indexed C-alpha coordinates and a position mask."""
+    coordinates, mask = metadata_indexed_atom_coords(
+        residues, metadata_sequence, atom_names=("CA",)
+    )
+    return coordinates[:, 0, :], mask[:, 0]
+
+
+def metadata_indexed_centroid_coords(
+    residues: Iterable[Any],
+    metadata_sequence: str,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return one residue centroid per metadata position and a position mask."""
+    residue_list = list(residues or [])
+    metadata = safe_str(metadata_sequence)
+    coordinates = np.zeros((len(metadata), 3), dtype=np.float32)
+    mask = np.zeros(len(metadata), dtype=bool)
+    if not metadata or not residue_list:
+        return coordinates, mask
+    residue_sequence = bio_residues_to_seq(residue_list)
+    if len(metadata) == len(residue_sequence) and metadata.upper() == residue_sequence.upper():
+        mapping = {index: index for index in range(len(metadata))}
+    else:
+        mapping = needleman_wunsch_mapping(metadata, residue_sequence)
+    for metadata_index, residue_index in mapping.items():
+        if metadata_index >= len(metadata) or residue_index >= len(residue_list):
+            continue
+        atom_coordinates = [
+            np.asarray(atom.coord, dtype=np.float32) for atom in residue_list[residue_index]
+        ]
+        if atom_coordinates:
+            coordinates[metadata_index] = np.mean(
+                np.stack(atom_coordinates, axis=0), axis=0
+            )
+            mask[metadata_index] = True
+    return coordinates, mask

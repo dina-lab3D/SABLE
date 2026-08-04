@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from .constants import DEFAULT_VERSION
+from .constants import DEFAULT_VERSION, DEFAULT_ZENODO_RECORD_ID
 from .download import prepare_dataset
 from .release import extract_release_tree
 from .statistics import dataset_statistics, format_dataset_statistics
@@ -14,7 +14,7 @@ def download_main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Download and prepare SABLE from Zenodo.")
     parser.add_argument("--root", required=True, help="Cache/output root directory.")
     parser.add_argument("--version", default=DEFAULT_VERSION)
-    parser.add_argument("--record-id", required=True, help="Zenodo record ID.")
+    parser.add_argument("--record-id", default=DEFAULT_ZENODO_RECORD_ID, help="Zenodo record ID.")
     parser.add_argument("--zenodo-upload", default=None, help="Local flat Zenodo files instead of downloading.")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)
@@ -45,11 +45,23 @@ def validate_main(argv=None) -> None:
     parser.add_argument("--version", default=DEFAULT_VERSION)
     parser.add_argument("--zenodo-upload", action="store_true")
     parser.add_argument("--allow-missing-structures", action="store_true")
+    parser.add_argument(
+        "--check-antigen-sequences",
+        action="store_true",
+        help=(
+            "Compare every released antigen_sequence with the sequence reconstructed "
+            "from the processed structure. This scans the complete release."
+        ),
+    )
     args = parser.parse_args(argv)
     if args.zenodo_upload:
         report = validate_zenodo_upload(args.path, version=args.version)
     else:
-        report = validate_release_tree(args.path, require_structures=not args.allow_missing_structures)
+        report = validate_release_tree(
+            args.path,
+            require_structures=not args.allow_missing_structures,
+            check_antigen_sequences=args.check_antigen_sequences,
+        )
     print(json.dumps(report, indent=2))
 
 

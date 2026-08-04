@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
 import numpy as np
 
+from .bio_utils import bio_residues_to_seq, needleman_wunsch_mapping
 from .constants import CDRS, CHAINS, REGIONS
+from .dockq import official_dockq
 
 
 @dataclass(frozen=True)
@@ -20,19 +22,19 @@ class AlignmentResult:
 
 
 def _as_coords(coords: Any, *, name: str = "coords") -> np.ndarray:
-    arr = np.asarray(coords, dtype=np.float64)
-    if arr.ndim != 2 or arr.shape[1] != 3:
-        raise ValueError(f"{name} must have shape [n, 3], got {arr.shape}")
-    return arr
+    array = np.asarray(coords, dtype=np.float64)
+    if array.ndim != 2 or array.shape[1] != 3:
+        raise ValueError(f"{name} must have shape [n, 3], got {array.shape}")
+    return array
 
 
 def _as_mask(mask: Any | None, length: int) -> np.ndarray:
     if mask is None:
         return np.ones(length, dtype=bool)
-    arr = np.asarray(mask, dtype=bool)
-    if arr.ndim != 1 or arr.shape[0] != length:
-        raise ValueError(f"mask must have shape [{length}], got {arr.shape}")
-    return arr
+    array = np.asarray(mask, dtype=bool)
+    if array.ndim != 1 or array.shape[0] != length:
+        raise ValueError(f"mask must have shape [{length}], got {array.shape}")
+    return array
 
 
 def _paired_coords(
@@ -67,8 +69,8 @@ def rmsd(
         reference_mask=reference_mask,
         prediction_mask=prediction_mask,
     )
-    diff = ref[mask] - pred[mask]
-    return float(np.sqrt(np.mean(np.sum(diff * diff, axis=1))))
+    differences = ref[mask] - pred[mask]
+    return float(np.sqrt(np.mean(np.sum(differences * differences, axis=1))))
 
 
 def kabsch_align(
@@ -78,7 +80,7 @@ def kabsch_align(
     reference_mask: Any | None = None,
     prediction_mask: Any | None = None,
 ) -> AlignmentResult:
-    """Rigidly align ``prediction`` onto ``reference`` using the Kabsch algorithm."""
+    """Rigidly align ``prediction`` onto ``reference`` using Figure 5 convention."""
     ref, pred, mask = _paired_coords(
         reference,
         prediction,
@@ -89,9 +91,7 @@ def kabsch_align(
     pred_fit = pred[mask]
     ref_center = ref_fit.mean(axis=0)
     pred_center = pred_fit.mean(axis=0)
-    ref_centered = ref_fit - ref_center
-    pred_centered = pred_fit - pred_center
-    covariance = pred_centered.T @ ref_centered
+    covariance = (pred_fit - pred_center).T @ (ref_fit - ref_center)
     u, _, vt = np.linalg.svd(covariance)
     rotation = u @ vt
     if np.linalg.det(rotation) < 0:
@@ -124,53 +124,94 @@ def aligned_rmsd(
     ).rmsd
 
 
-def _chain_ca(antibody: Any, chain: str) -> tuple[np.ndarray, np.ndarray]:
+def _clean_sequence(value: Any) -> str:
+    return "".join(character for character in str(value) if character.isalpha()).upper()
+
+
+def _chain_residues(antibody: Any, chain: str) -> list[Any]:
     chain = chain.upper()
     if chain == "H":
-        return antibody.heavy_ca_coords()
+        return list(antibody.heavy_residues)
     if chain == "L":
-        return antibody.light_ca_coords()
+        return list(antibody.light_residues)
     raise ValueError(f"chain must be one of {CHAINS}")
 
 
-def antibody_chain_aligned_rmsd(reference: Any, prediction: Any, chain: str) -> float:
-    """Return aligned CA RMSD for one antibody chain.
+def _chain_sequence(antibody: Any, chain: str) -> str:
+    return antibody.heavy_sequence if chain.upper() == "H" else antibody.light_sequence
 
-    ``reference`` and ``prediction`` are expected to expose the SABLE
-    ``Antibody`` coordinate API.
-    """
-    ref_coords, ref_mask = _chain_ca(reference, chain)
-    pred_coords, pred_mask = _chain_ca(prediction, chain)
+
+def metadata_indexed_ca(
+    antibody: Any,
+    chain: str,
+    metadata_sequence: str | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return C-alpha coordinates indexed by the complete metadata sequence."""
+    sequence = _clean_sequence(
+        metadata_sequence if metadata_sequence is not None else _chain_sequence(antibody, chain)
+    )
+    coordinates = np.zeros((len(sequence), 3), dtype=np.float64)
+    mask = np.zeros(len(sequence), dtype=bool)
+    if not sequence:
+        return coordinates, mask
+
+    residues = _chain_residues(antibody, chain)
+    structure_sequence = _clean_sequence(bio_residues_to_seq(residues))
+    mapping = needleman_wunsch_mapping(sequence, structure_sequence)
+    for metadata_index, residue_index in mapping.items():
+        if metadata_index >= len(sequence) or residue_index >= len(residues):
+            continue
+        residue = residues[residue_index]
+        if "CA" not in residue:
+            continue
+        coordinate = np.asarray(residue["CA"].coord, dtype=np.float64)
+        if np.isfinite(coordinate).all():
+            coordinates[metadata_index] = coordinate
+            mask[metadata_index] = True
+    return coordinates, mask
+
+
+def antibody_chain_aligned_rmsd(reference: Any, prediction: Any, chain: str) -> float:
+    """Return metadata-indexed, sequence-mapped aligned CA RMSD for one chain."""
+    chain = chain.upper()
+    metadata_sequence = _chain_sequence(reference, chain)
+    reference_coords, reference_mask = metadata_indexed_ca(
+        reference, chain, metadata_sequence
+    )
+    prediction_coords, prediction_mask = metadata_indexed_ca(
+        prediction, chain, metadata_sequence
+    )
     return aligned_rmsd(
-        ref_coords,
-        pred_coords,
-        reference_mask=ref_mask,
-        prediction_mask=pred_mask,
+        reference_coords,
+        prediction_coords,
+        reference_mask=reference_mask,
+        prediction_mask=prediction_mask,
     )
 
 
 def antibody_heavy_light_aligned_rmsd(reference: Any, prediction: Any) -> dict[str, float | None]:
-    """Return heavy-chain and light-chain aligned CA RMSD values."""
+    """Return heavy-chain and light-chain sequence-mapped aligned CA RMSDs."""
     scores: dict[str, float | None] = {}
     for chain, label in (("H", "heavy"), ("L", "light")):
         try:
             scores[label] = antibody_chain_aligned_rmsd(reference, prediction, chain)
-        except ValueError:
+        except (ValueError, RuntimeError):
             scores[label] = None
     return scores
 
 
 def _chain_region_indices(antibody: Any, chain: str, regions: Iterable[str]) -> list[int]:
+    length = len(_clean_sequence(_chain_sequence(antibody, chain)))
     indices: list[int] = []
     for region in regions:
-        region = region.upper()
-        if region not in REGIONS:
+        normalized = region.upper()
+        if normalized not in REGIONS:
             raise ValueError(f"region must be one of {REGIONS}")
-        bounds = antibody.region_indices(chain, region)
+        bounds = antibody.region_indices(chain, normalized)
         if bounds is None:
             continue
         start, end = bounds
-        indices.extend(range(start, end))
+        indices.extend(index for index in range(start, end) if 0 <= index < length)
     return indices
 
 
@@ -182,77 +223,74 @@ def cdr_rmsd_after_framework_alignment(
     cdr: int,
     framework_regions: Iterable[str] = ("FR1", "FR2", "FR3", "FR4"),
 ) -> float:
-    """Return CDR CA RMSD after aligning the predicted framework to reference.
-
-    This is the standard antibody-modeling use case: superpose framework
-    residues, then score a CDR loop in that aligned frame.
-    """
+    """Return Figure-5 CDR RMSD after metadata-indexed framework alignment."""
     chain = chain.upper()
     if chain not in CHAINS:
         raise ValueError(f"chain must be one of {CHAINS}")
     if cdr not in CDRS:
         raise ValueError(f"cdr must be one of {CDRS}")
 
-    ref_coords, ref_mask = _chain_ca(reference, chain)
-    pred_coords, pred_mask = _chain_ca(prediction, chain)
-    if ref_coords.shape[0] != pred_coords.shape[0]:
-        raise ValueError("reference and prediction must have the same residue count")
-
+    metadata_sequence = _chain_sequence(reference, chain)
+    reference_coords, reference_mask = metadata_indexed_ca(reference, chain, metadata_sequence)
+    prediction_coords, prediction_mask = metadata_indexed_ca(prediction, chain, metadata_sequence)
     framework_indices = _chain_region_indices(reference, chain, framework_regions)
     cdr_indices = _chain_region_indices(reference, chain, (f"CDR{cdr}",))
     if not framework_indices:
-        raise ValueError("no framework residues available for alignment")
+        raise ValueError("no framework indices")
     if not cdr_indices:
-        raise ValueError("no CDR residues available for scoring")
+        raise ValueError("no CDR indices")
 
-    framework_mask = np.zeros(ref_coords.shape[0], dtype=bool)
+    framework_mask = np.zeros(len(_clean_sequence(metadata_sequence)), dtype=bool)
     framework_mask[framework_indices] = True
-    framework_mask &= np.asarray(ref_mask, dtype=bool) & np.asarray(pred_mask, dtype=bool)
-
-    cdr_mask = np.zeros(ref_coords.shape[0], dtype=bool)
-    cdr_mask[cdr_indices] = True
-    cdr_mask &= np.asarray(ref_mask, dtype=bool) & np.asarray(pred_mask, dtype=bool)
-
+    framework_mask &= reference_mask & prediction_mask
     alignment = kabsch_align(
-        ref_coords,
-        pred_coords,
+        reference_coords,
+        prediction_coords,
         reference_mask=framework_mask,
         prediction_mask=framework_mask,
     )
-    return rmsd(ref_coords, alignment.aligned, reference_mask=cdr_mask, prediction_mask=cdr_mask)
+
+    cdr_mask = np.zeros(len(_clean_sequence(metadata_sequence)), dtype=bool)
+    cdr_mask[cdr_indices] = True
+    cdr_mask &= reference_mask & prediction_mask
+    if not cdr_mask.any():
+        raise ValueError("no paired C-alpha coordinates in CDR")
+    return rmsd(
+        reference_coords,
+        alignment.aligned,
+        reference_mask=cdr_mask,
+        prediction_mask=cdr_mask,
+    )
 
 
 def antibody_cdr_rmsds(reference: Any, prediction: Any) -> dict[str, float | None]:
-    """Return framework-aligned RMSDs for all heavy/light CDRs."""
+    """Return Figure-5 framework-aligned RMSDs for all six CDR loops."""
     scores: dict[str, float | None] = {}
     for chain in CHAINS:
         for cdr in CDRS:
             key = f"{chain}_CDR{cdr}"
             try:
                 scores[key] = cdr_rmsd_after_framework_alignment(
-                    reference,
-                    prediction,
-                    chain=chain,
-                    cdr=cdr,
+                    reference, prediction, chain=chain, cdr=cdr
                 )
-            except ValueError:
+            except (ValueError, RuntimeError):
                 scores[key] = None
     return scores
 
 
 def pairwise_distances(coords_a: Any, coords_b: Any) -> np.ndarray:
     """Return pairwise Euclidean distances between two coordinate arrays."""
-    a = _as_coords(coords_a, name="coords_a")
-    b = _as_coords(coords_b, name="coords_b")
-    deltas = a[:, None, :] - b[None, :, :]
-    return np.sqrt(np.sum(deltas * deltas, axis=-1))
+    first = _as_coords(coords_a, name="coords_a")
+    second = _as_coords(coords_b, name="coords_b")
+    differences = first[:, None, :] - second[None, :, :]
+    return np.sqrt(np.sum(differences * differences, axis=-1))
 
 
 def contact_pairs(receptor_coords: Any, ligand_coords: Any, threshold: float = 5.0) -> set[tuple[int, int]]:
     """Return residue-index contact pairs under a distance threshold."""
     distances = pairwise_distances(receptor_coords, ligand_coords)
-    receptor_idx, ligand_idx = np.where(distances <= threshold)
-    return set(zip(receptor_idx.tolist(), ligand_idx.tolist()))
+    receptor_index, ligand_index = np.where(distances <= threshold)
+    return set(zip(receptor_index.tolist(), ligand_index.tolist()))
 
 
 def fraction_native_contacts(
@@ -272,14 +310,14 @@ def fraction_native_contacts(
 
 
 def dockq_score(fnat: float, interface_rmsd: float, ligand_rmsd: float) -> float:
-    """Return the DockQ score from FnAt, interface RMSD, and ligand RMSD."""
+    """Return the algebraic DockQ score from already computed components."""
     fnat = float(np.clip(fnat, 0.0, 1.0))
-    i_term = 1.0 / (1.0 + (float(interface_rmsd) / 1.5) ** 2)
-    l_term = 1.0 / (1.0 + (float(ligand_rmsd) / 8.5) ** 2)
-    return float((fnat + i_term + l_term) / 3.0)
+    interface_term = 1.0 / (1.0 + (float(interface_rmsd) / 1.5) ** 2)
+    ligand_term = 1.0 / (1.0 + (float(ligand_rmsd) / 8.5) ** 2)
+    return float((fnat + interface_term + ligand_term) / 3.0)
 
 
-def dockq(
+def approximate_dockq_from_coordinates(
     reference_receptor_coords: Any,
     reference_ligand_coords: Any,
     prediction_receptor_coords: Any,
@@ -288,45 +326,46 @@ def dockq(
     contact_threshold: float = 5.0,
     interface_threshold: float = 10.0,
 ) -> dict[str, float]:
-    """Approximate DockQ components from receptor/ligand residue coordinates.
-
-    The predicted complex is first superposed on the reference receptor. Ligand
-    RMSD is measured on the aligned ligand, interface RMSD on residues in native
-    contacts expanded by ``interface_threshold``, and DockQ is computed from the
-    standard three terms.
-    """
-    ref_receptor = _as_coords(reference_receptor_coords, name="reference_receptor_coords")
-    ref_ligand = _as_coords(reference_ligand_coords, name="reference_ligand_coords")
-    pred_receptor = _as_coords(prediction_receptor_coords, name="prediction_receptor_coords")
-    pred_ligand = _as_coords(prediction_ligand_coords, name="prediction_ligand_coords")
-
-    receptor_alignment = kabsch_align(ref_receptor, pred_receptor)
-    pred_receptor_aligned = receptor_alignment.aligned
-    pred_ligand_aligned = pred_ligand @ receptor_alignment.rotation + receptor_alignment.translation
-
+    """Legacy coordinate-only approximation; not used by the SABLE benchmark."""
+    reference_receptor = _as_coords(reference_receptor_coords, name="reference_receptor_coords")
+    reference_ligand = _as_coords(reference_ligand_coords, name="reference_ligand_coords")
+    prediction_receptor = _as_coords(prediction_receptor_coords, name="prediction_receptor_coords")
+    prediction_ligand = _as_coords(prediction_ligand_coords, name="prediction_ligand_coords")
+    receptor_alignment = kabsch_align(reference_receptor, prediction_receptor)
+    prediction_receptor_aligned = receptor_alignment.aligned
+    prediction_ligand_aligned = (
+        prediction_ligand @ receptor_alignment.rotation + receptor_alignment.translation
+    )
     fnat = fraction_native_contacts(
-        ref_receptor,
-        ref_ligand,
-        pred_receptor_aligned,
-        pred_ligand_aligned,
+        reference_receptor,
+        reference_ligand,
+        prediction_receptor_aligned,
+        prediction_ligand_aligned,
         threshold=contact_threshold,
     )
-    ligand_rmsd = rmsd(ref_ligand, pred_ligand_aligned)
-
-    native_distances = pairwise_distances(ref_receptor, ref_ligand)
+    ligand_rmsd = rmsd(reference_ligand, prediction_ligand_aligned)
+    native_distances = pairwise_distances(reference_receptor, reference_ligand)
     receptor_interface = np.where(native_distances.min(axis=1) <= interface_threshold)[0]
     ligand_interface = np.where(native_distances.min(axis=0) <= interface_threshold)[0]
     if len(receptor_interface) == 0 or len(ligand_interface) == 0:
         interface_rmsd = float("nan")
     else:
-        ref_interface = np.concatenate([ref_receptor[receptor_interface], ref_ligand[ligand_interface]], axis=0)
-        pred_interface = np.concatenate(
-            [pred_receptor_aligned[receptor_interface], pred_ligand_aligned[ligand_interface]],
+        reference_interface = np.concatenate(
+            [reference_receptor[receptor_interface], reference_ligand[ligand_interface]], axis=0
+        )
+        prediction_interface = np.concatenate(
+            [
+                prediction_receptor_aligned[receptor_interface],
+                prediction_ligand_aligned[ligand_interface],
+            ],
             axis=0,
         )
-        interface_rmsd = rmsd(ref_interface, pred_interface)
-
-    score = dockq_score(fnat, interface_rmsd, ligand_rmsd) if np.isfinite(interface_rmsd) else float("nan")
+        interface_rmsd = rmsd(reference_interface, prediction_interface)
+    score = (
+        dockq_score(fnat, interface_rmsd, ligand_rmsd)
+        if np.isfinite(interface_rmsd)
+        else float("nan")
+    )
     return {
         "dockq": score,
         "fnat": float(fnat),
@@ -336,16 +375,34 @@ def dockq(
     }
 
 
+def dockq(
+    reference: Any,
+    prediction: Any,
+    *,
+    antigen_mapping: Mapping[int, int] | None = None,
+    dockq_python_path: str | None = None,
+) -> dict[str, Any]:
+    """Run official residue-paired, merged-interface DockQ-v2 evaluation."""
+    return official_dockq(
+        reference,
+        prediction,
+        antigen_mapping=antigen_mapping,
+        dockq_python_path=dockq_python_path,
+    )
+
+
 def sequence_recovery(reference_sequence: str, predicted_sequence: str) -> float:
-    """Return exact-position sequence recovery over the shared sequence length."""
+    """Return exact-position sequence recovery over the reference length."""
     if not reference_sequence:
         return 0.0
-    n = min(len(reference_sequence), len(predicted_sequence))
-    if n == 0:
+    shared = min(len(reference_sequence), len(predicted_sequence))
+    if shared == 0:
         return 0.0
     matches = sum(
-        ref.upper() == pred.upper()
-        for ref, pred in zip(reference_sequence[:n], predicted_sequence[:n])
+        reference.upper() == predicted.upper()
+        for reference, predicted in zip(
+            reference_sequence[:shared], predicted_sequence[:shared]
+        )
     )
     return matches / len(reference_sequence)
 
@@ -361,13 +418,28 @@ def antibody_sequence_recovery(reference: Any, prediction: Any) -> dict[str, flo
     return {"heavy": heavy, "light": light, "paired": paired}
 
 
-def evaluate_antibody_prediction(reference: Any, prediction: Any) -> dict[str, Any]:
-    """Return a compact benchmark metric dictionary for one predicted antibody."""
-    return {
+def evaluate_antibody_prediction(
+    reference: Any,
+    prediction: Any,
+    *,
+    include_dockq: bool = False,
+    antigen_mapping: Mapping[int, int] | None = None,
+    dockq_python_path: str | None = None,
+) -> dict[str, Any]:
+    """Return the standard Figure-5 sequence-mapped evaluation metrics."""
+    metrics: dict[str, Any] = {
         "chain_aligned_rmsd": antibody_heavy_light_aligned_rmsd(reference, prediction),
         "cdr_rmsd": antibody_cdr_rmsds(reference, prediction),
         "sequence_recovery": antibody_sequence_recovery(reference, prediction),
     }
+    if include_dockq:
+        metrics["dockq"] = dockq(
+            reference,
+            prediction,
+            antigen_mapping=antigen_mapping,
+            dockq_python_path=dockq_python_path,
+        )
+    return metrics
 
 
 __all__ = [
@@ -377,6 +449,7 @@ __all__ = [
     "antibody_chain_aligned_rmsd",
     "antibody_heavy_light_aligned_rmsd",
     "antibody_sequence_recovery",
+    "approximate_dockq_from_coordinates",
     "cdr_rmsd_after_framework_alignment",
     "contact_pairs",
     "dockq",
@@ -384,6 +457,8 @@ __all__ = [
     "evaluate_antibody_prediction",
     "fraction_native_contacts",
     "kabsch_align",
+    "metadata_indexed_ca",
+    "needleman_wunsch_mapping",
     "pairwise_distances",
     "rmsd",
     "sequence_recovery",

@@ -97,8 +97,8 @@ class SableDataset:
 
         if split is not None:
             split_norm = split.lower()
-            if split_norm not in ALLOWED_SPLITS :
-                raise ValueError(f"Invalid SABLE split: {split}, allowd splits are: {ALLOWED_SPLITS}")
+            if split_norm not in ALLOWED_SPLITS:
+                raise ValueError(f"Invalid SABLE split: {split}, allowed splits are: {ALLOWED_SPLITS}")
             self.df = self.df[self.df["split"].astype(str).str.lower() == split_norm]
 
 

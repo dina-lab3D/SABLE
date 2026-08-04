@@ -144,21 +144,22 @@ def unique_preserve_order(values: Iterable[Any]) -> list[Any]:
 
 
 def is_aa_antigen(antigen_type: str) -> bool:
-    antigen_type = antigen_type.lower().strip()
+    """Return whether a metadata antigen type is protein or peptide."""
+    normalized = safe_str(antigen_type).strip().lower()
+    return normalized in {"protein", "peptide"}
 
 
 def is_nucleic_antigen(antigen_type: str) -> bool:
     """Return whether a metadata antigen type represents DNA or RNA."""
-    normalized = antigen_type.lower().strip().replace("_", " ").replace("-", " ")
+    normalized = (
+        safe_str(antigen_type)
+        .strip()
+        .lower()
+        .replace("_", " ")
+        .replace("-", " ")
+    )
     return normalized in {"dna", "rna", "nucleic acid", "nucleic acids"}
 
 
-    return antigen_type == "protein" or antigen_type == "peptide"
-
 def contains_aa_antigen(antigen_list: list[str]) -> bool:
-    antigen_list = [a.lower().strip() for a in antigen_list]
-    for antigen in antigen_list:
-        if is_aa_antigen(antigen):
-            return True
-    return False
-
+    return any(is_aa_antigen(antigen) for antigen in antigen_list)

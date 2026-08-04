@@ -10,16 +10,20 @@ import numpy as np
 from .constants import ANTIBODY_TYPE_LIST, ANTIGENS_TYPE_LIST, CDRS, CHAINS, REGIONS
 from .bio_utils import (
     all_atom_coords,
-    atom_coords,
     bio_residues_to_seq,
-    ca_coords,
-    edit_distance,
     is_aa,
     is_nucleic,
     load_biopython_structure,
+    metadata_indexed_atom_coords,
+    metadata_indexed_ca_coords,
+    metadata_indexed_centroid_coords,
     residue_centroid_coords,
     residue_distance,
-    seq_identity,
+)
+from .similarity import (
+    cdr_distance as sable_cdr_distance,
+    h_cdr3_distance as sable_h_cdr3_distance,
+    variable_region_sequence_identity,
 )
 from .utils import (
     contains_aa_antigen,
@@ -175,8 +179,20 @@ class Antibody:
         return safe_str(self.metadata.get("H_sequence"))
 
     @property
+    def antigen_sequence(self) -> str:
+        """Return the released pipe-delimited antigen sequence metadata."""
+        return safe_str(self.metadata.get("antigen_sequence")).strip()
+
+    @property
     def antigen_sequences(self) -> list[str]:
-        sequences = []
+        """Return per-chain antigen sequences directly from released metadata."""
+        if not self.antigen_chain_ids and not self.antigen_sequence:
+            return []
+        return self._aligned_antigen_values("antigen_sequence")
+
+    def antigen_sequences_from_residues(self) -> list[str]:
+        """Reconstruct per-chain antigen sequences from selected structure residues."""
+        sequences: list[str] = []
         for antigen_type, residues in zip(self.antigen_types, self.antigen_residues):
             if is_aa_antigen(antigen_type) or is_nucleic_antigen(antigen_type):
                 sequence = bio_residues_to_seq(residues)
@@ -187,6 +203,10 @@ class Antibody:
                 )
             sequences.append(sequence)
         return sequences
+
+    def antigen_sequence_from_residues(self) -> str:
+        """Reconstruct the released pipe-delimited representation from residues."""
+        return "|".join(self.antigen_sequences_from_residues())
 
     @property
     def light_sequence(self) -> str:
@@ -224,22 +244,31 @@ class Antibody:
     def cdrs_sequences(self) -> tuple[str, str, str, str, str, str]:
         return (self.h_cdr1_sequence, self.h_cdr2_sequence, self.h_cdr3_sequence, self.l_cdr1_sequence, self.l_cdr2_sequence, self.l_cdr3_sequence)
 
-    def cdr_edit_distance(self, other: Antibody, chain: str, cdr: int) -> int:
-        """Return edit distance between matching CDRs on two antibodies."""
+    def cdr_distance(self, other: Antibody, chain: str, cdr: int) -> float:
+        """Return the LCS-derived SABLE distance between matching CDRs."""
         chain = chain.upper()
         if chain not in CHAINS:
             raise ValueError(f"chain must be one of {CHAINS}")
         if cdr not in CDRS:
             raise ValueError(f"cdr must be one of {CDRS}")
-        cdr_str = f"CDR{cdr}"
-        return edit_distance(self.region_sequence(chain, region=cdr_str), other.region_sequence(chain, region=cdr_str))
+        region = f"CDR{cdr}"
+        return sable_cdr_distance(
+            self.region_sequence(chain, region=region),
+            other.region_sequence(chain, region=region),
+        )
 
+    def h_cdr3_distance(self, other: Antibody) -> float:
+        """Return the exact LCS-derived HCDR3 distance used for the split."""
+        return sable_h_cdr3_distance(self.h_cdr3_sequence, other.h_cdr3_sequence)
 
     def variable_region_seq_identity(self, other: Antibody) -> float:
-        """Return the best heavy-only or paired variable-region identity."""
-        h_seq_identity = seq_identity(self.heavy_sequence, other.heavy_sequence)
-        var_seq_identity = seq_identity(self.heavy_sequence + self.light_sequence, other.heavy_sequence + other.light_sequence)
-        return max(h_seq_identity, var_seq_identity)
+        """Return the exact SABLE heavy-only/paired variable-domain identity."""
+        return variable_region_sequence_identity(
+            self.heavy_sequence,
+            self.light_sequence,
+            other.heavy_sequence,
+            other.light_sequence,
+        )
 
 
     def region_sequence(self, chain: str, region: str) -> str:
@@ -421,13 +450,54 @@ class Antibody:
         value = self.metadata.get("sum_missing")
         return 0 if safe_str(value) == "" else int(value)
 
-    @property
-    def ptm(self) -> float:
-        return self.metadata.get("ptm")
+    def _optional_float(self, column: str) -> float | None:
+        value = self.metadata.get(column)
+        text = safe_str(value).strip()
+        if text == "":
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
 
     @property
-    def iptm(self) -> float:
-        return self.metadata.get("iptm")
+    def ptm(self) -> float | None:
+        return self._optional_float("ptm")
+
+    @property
+    def iptm(self) -> float | None:
+        return self._optional_float("iptm")
+
+    @property
+    def antigen_ptm(self) -> float | None:
+        """Return the synthetic-entry antigen-only AF3 pTM score."""
+        return self._optional_float("antigen_ptm")
+
+    @property
+    def antigen_iptm(self) -> float | None:
+        """Return the antigen-only AF3 ipTM score used for synthetic filtering."""
+        return self._optional_float("antigen_iptm")
+
+    @property
+    def antigen_min_pae(self) -> float | None:
+        """Return the synthetic-entry minimum antigen PAE."""
+        return self._optional_float("antigen_min_pae")
+
+    @property
+    def closest_train_by_h_cdr3_distance(self) -> str:
+        return safe_str(self.metadata.get("closest_train_by_h_cdr3_distance"))
+
+    @property
+    def closest_train_h_cdr3_distance(self) -> float | None:
+        return self._optional_float("closest_train_h_cdr3_distance")
+
+    @property
+    def closest_synthetic_by_h_cdr3_distance(self) -> str:
+        return safe_str(self.metadata.get("closest_synthetic_by_h_cdr3_distance"))
+
+    @property
+    def closest_synthetic_h_cdr3_distance(self) -> float | None:
+        return self._optional_float("closest_synthetic_h_cdr3_distance")
 
     @property
     def structure_path(self) -> Path:
@@ -497,60 +567,88 @@ class Antibody:
 
 
     def heavy_ca_coords(self) -> tuple[np.ndarray, np.ndarray]:
-        return ca_coords(self.heavy_residues)
+        """Return heavy-chain CA coordinates indexed by ``H_sequence``."""
+        return metadata_indexed_ca_coords(self.heavy_residues, self.heavy_sequence)
 
     def heavy_atom_coords(
         self,
         atom_names: Iterable[str] = ("N", "CA", "C", "O"),
     ) -> tuple[np.ndarray, np.ndarray]:
-        return atom_coords(self.heavy_residues, atom_names=atom_names)
+        """Return heavy-chain atoms indexed by ``H_sequence``."""
+        return metadata_indexed_atom_coords(
+            self.heavy_residues, self.heavy_sequence, atom_names=atom_names
+        )
 
     def light_ca_coords(self) -> tuple[np.ndarray, np.ndarray]:
-        return ca_coords(self.light_residues)
+        """Return light-chain CA coordinates indexed by ``L_sequence``."""
+        return metadata_indexed_ca_coords(self.light_residues, self.light_sequence)
 
     def light_atom_coords(
         self,
         atom_names: Iterable[str] = ("N", "CA", "C", "O"),
     ) -> tuple[np.ndarray, np.ndarray]:
-        return atom_coords(self.light_residues, atom_names=atom_names)
+        """Return light-chain atoms indexed by ``L_sequence``."""
+        return metadata_indexed_atom_coords(
+            self.light_residues, self.light_sequence, atom_names=atom_names
+        )
 
-    def antigen_ca_coords(self, aa_only: bool = False) -> tuple[list[np.ndarray], list[np.ndarray]]:
+    def antigen_ca_coords(
+        self,
+        aa_only: bool = False,
+    ) -> tuple[list[np.ndarray], list[np.ndarray]]:
+        """Return one representative coordinate per antigen metadata position.
 
-        ag_ca_coords = []
-        ag_ca_masks = []
-        for i, ag_chain in enumerate(self.antigen_residues):
-            ag_type = self.antigen_types[i] if i < len(self.antigen_types) else ""
-            if aa_only and not is_aa_antigen(ag_type):
+        Protein and peptide chains use CA coordinates, nucleic-acid chains use
+        residue centroids, and non-polymers use one centroid per CCD residue.
+        """
+        coordinate_groups: list[np.ndarray] = []
+        mask_groups: list[np.ndarray] = []
+        for antigen_type, antigen_sequence, residues in zip(
+            self.antigen_types, self.antigen_sequences, self.antigen_residues
+        ):
+            if aa_only and not is_aa_antigen(antigen_type):
                 continue
-            if is_aa_antigen(ag_type):
-                c, m = ca_coords(ag_chain)
+            if is_aa_antigen(antigen_type):
+                coordinates, mask = metadata_indexed_ca_coords(
+                    residues, antigen_sequence
+                )
+            elif is_nucleic_antigen(antigen_type):
+                coordinates, mask = metadata_indexed_centroid_coords(
+                    residues, antigen_sequence
+                )
             else:
-                c, m = residue_centroid_coords(ag_chain)
-            ag_ca_coords.append(c)
-            ag_ca_masks.append(m)
-
-        return ag_ca_coords, ag_ca_masks
+                coordinates, mask = residue_centroid_coords(residues)
+            coordinate_groups.append(coordinates)
+            mask_groups.append(mask)
+        return coordinate_groups, mask_groups
 
     def antigen_atom_coords(
         self,
         atom_names: Iterable[str] = ("N", "CA", "C", "O"),
-        aa_only=False,
+        aa_only: bool = False,
     ) -> tuple[list[np.ndarray], list[np.ndarray]]:
+        """Return per-antigen atom coordinates.
 
-        ag_atoms_coords = []
-        ag_atoms_masks = []
-        for i, ag_chain in enumerate(self.antigen_residues):
-            ag_type = self.antigen_types[i] if i < len(self.antigen_types) else ""
+        With ``aa_only=True``, protein/peptide backbone atoms are indexed by the
+        metadata antigen sequence. Otherwise every selected antigen atom is
+        returned, preserving the historical non-polymer representation.
+        """
+        coordinate_groups: list[np.ndarray] = []
+        mask_groups: list[np.ndarray] = []
+        for antigen_type, antigen_sequence, residues in zip(
+            self.antigen_types, self.antigen_sequences, self.antigen_residues
+        ):
             if aa_only:
-                if not is_aa_antigen(ag_type):
+                if not is_aa_antigen(antigen_type):
                     continue
-                c, m = atom_coords(ag_chain, atom_names=atom_names)
+                coordinates, mask = metadata_indexed_atom_coords(
+                    residues, antigen_sequence, atom_names=atom_names
+                )
             else:
-                c, m = all_atom_coords(ag_chain)
-            ag_atoms_coords.append(c)
-            ag_atoms_masks.append(m)
-
-        return ag_atoms_coords, ag_atoms_masks
+                coordinates, mask = all_atom_coords(residues)
+            coordinate_groups.append(coordinates)
+            mask_groups.append(mask)
+        return coordinate_groups, mask_groups
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.metadata)

@@ -4,13 +4,13 @@ SABLE is a versioned antibody-structure benchmark for machine-learning evaluatio
 
 The large PDB archives are not stored in GitHub. Install the package, then use `download=True` or the `sable-download` command to fetch the fixed SABLE release from Zenodo into a local cache.
 
-Please visit the [SABLE Zenodo](https://zenodo.org/records/20809003) and the [SABLE web-server](https://bio3d.cs.huji.ac.il/webserver/sable/) for the full data documentation and guides.
+Please visit the [SABLE Zenodo](https://zenodo.org/records/21759053) and the [SABLE web-server](https://bio3d.cs.huji.ac.il/webserver/sable/) for the full data documentation and guides.
 
 <p align="center"><img src="https://github.com/dina-lab3D/SABLE/blob/main/sable.png" width="500" /></p>
 
 ## Installation
 
-PyTorch utilities and Parquet metadata loading are included in the core installation.
+PyTorch utilities, Parquet metadata loading, and DockQ 2.1.3 are included in the core installation.
 
 ```bash
 git clone https://github.com/dina-lab3D/SABLE.git
@@ -29,9 +29,9 @@ train = SableDataset(
     split="train",
     synthetic=False,
     non_redundant=True,
-    version="0.1.0",
+    version="0.2.0",
     download=True,
-    record_id="20809003",
+    record_id="21759053",
 )
 
 ab = train[0]
@@ -121,7 +121,12 @@ ab.has_antigen
 ab.antigen_types
 ab.antigen_names
 ab.antigen_chain_ids
-ab.antigen_sequences
+ab.antigen_sequence              # pipe-separated released metadata
+ab.antigen_sequences             # per-chain metadata values
+ab.antigen_sequences_from_residues()
+ab.antigen_ptm
+ab.antigen_iptm
+ab.antigen_min_pae
 ```
 
 Sequence and region helpers:
@@ -138,7 +143,8 @@ ab.l_cdr3_sequence
 ab.cdrs_sequences
 ab.region_sequence("H", "CDR3")
 ab.region_indices("L", "FR2")
-ab.cdr_edit_distance(other_ab, "H", 3)
+ab.cdr_distance(other_ab, "H", 3)
+ab.h_cdr3_distance(other_ab)
 ab.variable_region_seq_identity(other_ab)
 ```
 
@@ -163,7 +169,11 @@ ag_ca_list, ag_ca_mask_list = ab.antigen_ca_coords()
 ag_atom_list, ag_atom_mask_list = ab.antigen_atom_coords()
 ```
 
-For protein or peptide antigens, `antigen_sequences` returns one-letter sequences and `antigen_ca_coords()` uses CA atoms. For Hapten, carbohydrate, and other non-polymer antigens, `antigen_sequences` returns CCD residue names separated by `-`, and `antigen_ca_coords()` returns one centroid per residue. `antigen_atom_coords(aa_only=False)` returns all antigen atoms and ignores backbone `atom_names` so non-protein antigens are represented.
+`antigen_sequence` and `antigen_sequences` are read directly from the v0.2 metadata. Use `antigen_sequence_from_residues()` or `antigen_sequences_from_residues()` when validating structures or reconstructing the sequence representation. Protein, peptide, and nucleic-acid chains use one-letter sequences; hapten and carbohydrate groups use ordered CCD codes separated by `-`. Missing polymer residues are lower case.
+
+Synthetic rows additionally expose antigen-focused AlphaFold3 confidence values: `antigen_ptm`, `antigen_iptm`, and `antigen_min_pae`. These are missing for experimental rows; `antigen_iptm >= 0.8` was the synthetic-data retention criterion.
+
+Heavy/light coordinates are indexed by the released metadata sequences. Missing positions therefore remain in the tensor with a false mask. Protein/peptide antigen CA coordinates are likewise aligned to the metadata antigen sequence; non-protein antigens use one centroid per residue.
 
 ## PyTorch Example
 
@@ -200,31 +210,31 @@ print(batch["ag_coords"].shape)
 print(batch["ag_mask"].shape)
 ```
 
-`ToCACoords` and `ToBackboneAtoms` return separate heavy-chain, light-chain, and antigen coordinate fields. They also include `ag_sequences`, `ag_types`, and `ag_chain_ids` when `include_antigen=True`. `collate_antibodies` pads variable-length tensors and concatenates all antigen chains for each entry into one antigen tensor before batching.
+`ToCACoords` and `ToBackboneAtoms` return separate heavy-chain, light-chain, and antigen coordinate fields. They include metadata-backed `ag_sequences`, `ag_types`, and `ag_chain_ids`, as well as `antigen_sequence`, `antigen_ptm`, `antigen_iptm`, and `antigen_min_pae`. `collate_antibodies` pads variable-length tensors and concatenates all antigen chains for each entry into one antigen tensor before batching.
 
 ## Data Release Layout
 
 The Zenodo record contains flat files such as:
 
 ```text
-sable_v0.1.0_README.md
-sable_v0.1.0_metadata.csv
-sable_v0.1.0_metadata.parquet
-sable_v0.1.0_metadata_schema.json
-sable_v0.1.0_column_descriptions.md
-sable_v0.1.0_splits.zip
-sable_v0.1.0_sequences.zip
-sable_v0.1.0_structures_pdb_000.tar.gz
-sable_v0.1.0_manifest.json
-sable_v0.1.0_checksums.sha256
-sable_v0.1.0_LICENSE-DATA.txt
-sable_v0.1.0_VALIDATION_REPORT.md
+sable_v0.2.0_README.md
+sable_v0.2.0_metadata.csv
+sable_v0.2.0_metadata.parquet
+sable_v0.2.0_metadata_schema.json
+sable_v0.2.0_column_descriptions.md
+sable_v0.2.0_splits.zip
+sable_v0.2.0_sequences.zip
+sable_v0.2.0_structures_pdb_000.tar.gz
+sable_v0.2.0_manifest.json
+sable_v0.2.0_checksums.sha256
+sable_v0.2.0_LICENSE-DATA.txt
+sable_v0.2.0_VALIDATION_REPORT.md
 ```
 
 The package extracts those files into a local release tree:
 
 ```text
-sable_v0.1.0/
+sable_v0.2.0/
   metadata/
     metadata.csv
     metadata.parquet
@@ -257,8 +267,8 @@ Download from Zenodo and create the release tree:
 ```bash
 sable-download \
   --root ~/data/sable \
-  --version 0.1.0 \
-  --record-id 20809003
+  --version 0.2.0 \
+  --record-id 21759053
 ```
 
 Extract from an already downloaded flat Zenodo folder:
@@ -267,22 +277,26 @@ Extract from an already downloaded flat Zenodo folder:
 sable-extract-release \
   --zenodo-upload /path/to/zenodo_upload \
   --out ~/data/sable \
-  --version 0.1.0
+  --version 0.2.0
 ```
 
-Validate a release tree:
+Validate a release tree, including the release-wide antigen sequence audit:
 
 ```bash
-sable-validate ~/data/sable/sable_v0.1.0
+sable-validate ~/data/sable/sable_v0.2.0 --check-antigen-sequences
 ```
 
 Summarize a release tree or metadata file:
 
 ```bash
-sable-summary ~/data/sable/sable_v0.1.0
-sable-summary ~/data/sable/sable_v0.1.0 --json
-sable-summary ~/data/sable/sable_v0.1.0 --check-structures
+sable-summary ~/data/sable/sable_v0.2.0
+sable-summary ~/data/sable/sable_v0.2.0 --json
+sable-summary ~/data/sable/sable_v0.2.0 --check-structures
 ```
+
+## Similarity terminology
+
+SABLE v0.2 uses an **LCS-derived HCDR3 distance**, computed as `max(lengths) - alignment_score` with match=1, mismatch=0 and gap=0. It is not Levenshtein edit distance. Legacy metadata column names are migrated on load to `closest_*_h_cdr3_distance`.
 
 ## Benchmark Evaluation
 
@@ -305,21 +319,23 @@ recovery = sequence_recovery(reference_ab.heavy_sequence, predicted_ab.heavy_seq
 all_metrics = evaluate_antibody_prediction(reference_ab, predicted_ab)
 ```
 
-For docking-style antibody-antigen scoring, pass receptor and ligand residue coordinates:
+The chain and CDR RMSD functions reproduce the metadata-indexed, global-sequence-mapped, Kabsch-superposed Figure 5 implementation. CDR RMSD is measured after fitting the corresponding framework regions. `dockq(reference_ab, predicted_ab)` uses the official DockQ package and the same global sequence pairing, coordinate-bearing residue filtering, temporary-chain construction, and merged antibody-receptor/antigen-ligand workflow used for SABLE Figure 5. DockQ 2.1.3 is a required package dependency and is installed automatically with SABLE.
 
 ```python
-scores = dockq(
-    reference_receptor_coords,
-    reference_ligand_coords,
-    predicted_receptor_coords,
-    predicted_ligand_coords,
+scores = dockq(reference_ab, predicted_ab)
+print(
+    scores["dockq"],
+    scores["dockq_fnat"],
+    scores["dockq_irmsd"],
+    scores["dockq_lrmsd"],
 )
-print(scores["dockq"], scores["fnat"], scores["interface_rmsd"], scores["ligand_rmsd"])
 ```
+
+The historical coordinate-only approximation remains available explicitly as `approximate_dockq_from_coordinates`.
 
 ## Citation
 
-If you use SABLE, cite the SABLE dataset DOI, the SABLE paper, and the source PDB/SAbDab resources.
+If you use SABLE, cite SABLE v0.2.0 using DOI `10.5281/zenodo.21759053`, the SABLE paper, and the source PDB/SAbDab resources.
 
 ## License
 

@@ -124,6 +124,12 @@ def dataset_statistics(
         "resolution": _numeric_summary(df, "resolution"),
         "ptm": _numeric_summary(df, "ptm"),
         "iptm": _numeric_summary(df, "iptm"),
+        "antigen_ptm": _numeric_summary(df, "antigen_ptm"),
+        "antigen_iptm": _numeric_summary(df, "antigen_iptm"),
+        "antigen_min_pae": _numeric_summary(df, "antigen_min_pae"),
+        "antigen_sequence_annotated": int(
+            df["antigen_sequence"].fillna("").astype(str).str.len().gt(0).sum()
+        ) if "antigen_sequence" in df.columns else 0,
         "missing_residues": {
             "has_missing_in_cdrs": _bool_count(df, "has_missing_in_cdrs"),
             "max_missing_gap": _numeric_summary(df, "max_missing_gap"),
@@ -183,6 +189,14 @@ def format_dataset_statistics(report: dict[str, Any]) -> str:
                 f"  min/median/mean/max: {resolution['min']} / {resolution['median']} / {resolution['mean']} / {resolution['max']}",
             ]
         )
+    lines.extend(["", "Synthetic antigen confidence:"])
+    for key in ("antigen_ptm", "antigen_iptm", "antigen_min_pae"):
+        summary = report.get(key, {})
+        if summary:
+            lines.append(
+                f"  {key}: n={summary['count']}, min/median/mean/max="
+                f"{summary['min']} / {summary['median']} / {summary['mean']} / {summary['max']}"
+            )
     structures = report["structures"]
     lines.extend(["", "Structures:", f"  annotated paths: {structures.get('annotated', 0)}"])
     if "existing" in structures:

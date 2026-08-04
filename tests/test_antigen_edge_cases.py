@@ -60,9 +60,11 @@ def _shared_chain_antibody(full_sequence, h_sequence, l_sequence, *, hapten=None
             "L_chain_id": "A",
             "H_sequence": h_sequence,
             "L_sequence": l_sequence,
+            "has_antigen": bool(hapten),
             "antigen_chain_id": "A" if hapten else "",
             "antigen_type": "Hapten" if hapten else "",
             "antigen_het_name": hapten or "",
+            "antigen_sequence": hapten or "",
         },
         root=".",
     )
@@ -123,9 +125,12 @@ def test_shared_chain_scfv_domains_are_separated(full_sequence):
     assert antibody.heavy_residues != antibody.light_residues
 
 
-def test_modified_amino_acid_hapten_remains_a_ccd_code_on_shared_chain():
+def test_metadata_antigen_sequence_is_direct_and_residue_reconstruction_is_preserved():
     antibody = _shared_chain_antibody("ACDGGGEFH", "ACD", "EFH", hapten="5CT")
+    assert antibody.antigen_sequence == "5CT"
     assert antibody.antigen_sequences == ["5CT"]
+    assert antibody.antigen_sequence_from_residues() == "5CT"
+    assert antibody.antigen_sequences_from_residues() == ["5CT"]
     assert bio_residues_to_seq(antibody.heavy_residues) == "ACD"
     assert bio_residues_to_seq(antibody.light_residues) == "EFH"
 
@@ -138,12 +143,15 @@ def test_antigen_het_name_is_not_used_as_a_sequence_fallback():
             "L_chain_id": "",
             "H_sequence": "ACD",
             "L_sequence": "",
+            "has_antigen": True,
             "antigen_chain_id": "B",
             "antigen_type": "Hapten",
             "antigen_het_name": "HEP",
+            "antigen_sequence": "",
         },
         root=".",
     )
     antibody._structure = _model_with_chain("A", "ACD")
     assert antibody.antigen_residues == [[]]
     assert antibody.antigen_sequences == [""]
+    assert antibody.antigen_sequences_from_residues() == [""]

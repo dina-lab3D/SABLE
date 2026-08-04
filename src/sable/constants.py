@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 DATASET_NAME = "SABLE - Structural Antibody Benchmark for deep-Learning Evaluation"
-DEFAULT_VERSION = "0.1.0"
-DEFAULT_ZENODO_RECORD_ID = "20809003"
-DEFAULT_ZENODO_DOI = "10.5281/zenodo.20809003"
+DEFAULT_VERSION = "0.2.0"
+DEFAULT_ZENODO_RECORD_ID = "21759053"
+DEFAULT_ZENODO_DOI = "10.5281/zenodo.21759053"
 RELEASE_PREFIX_TEMPLATE = "sable_v{version}"
 REGIONS = ("FR1", "CDR1", "FR2", "CDR2", "FR3", "CDR3", "FR4")
 CHAINS = ("H", "L")

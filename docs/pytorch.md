@@ -1,8 +1,9 @@
-# PyTorch Usage
+# PyTorch Usage (SABLE v0.2.0)
 
-PyTorch support is included in the core package installation. Use `TorchSableDataset` when you want a PyTorch `Dataset` subclass; use `SableDataset` when you only need Python iteration.
+PyTorch support is included in the core installation. Use `TorchSableDataset` for a
+PyTorch `Dataset`; use `SableDataset` for Python-only iteration.
 
-## CA Coordinate Loader
+## Metadata-indexed CA loader
 
 ```python
 from torch.utils.data import DataLoader
@@ -13,6 +14,7 @@ from sable.transforms import ToCACoords
 
 ds = TorchSableDataset(
     root="~/data/sable",
+    version="0.2.0",
     split="train",
     synthetic=False,
     non_redundant=True,
@@ -24,37 +26,67 @@ loader = DataLoader(ds, batch_size=8, shuffle=True, collate_fn=collate_antibodie
 batch = next(iter(loader))
 ```
 
-The resulting batch contains padded heavy-chain and light-chain tensors:
+Heavy and light arrays are indexed by the complete released sequences, including
+lowercase missing positions:
 
 ```python
-batch["h_coords"]  # [batch, max_heavy_residues, 3]
-batch["h_mask"]    # [batch, max_heavy_residues]
-batch["l_coords"]  # [batch, max_light_residues, 3]
-batch["l_mask"]    # [batch, max_light_residues]
+batch["h_coords"]  # [batch, max_H_sequence_length, 3]
+batch["h_mask"]    # [batch, max_H_sequence_length]
+batch["l_coords"]  # [batch, max_L_sequence_length, 3]
+batch["l_mask"]    # [batch, max_L_sequence_length]
 ```
 
-When `include_antigen=True`, `ToCACoords` returns one coordinate list per entry. `collate_antibodies` concatenates the antigen chains for each entry before padding:
+A global Needleman-Wunsch mapping maps structure residues to metadata positions. Missing
+or unmapped coordinates are zero-filled and masked `False`, so sequence and coordinate
+indices remain synchronized.
+
+When `include_antigen=True`, transform samples contain:
 
 ```python
-batch["ag_coords"]  # [batch, max_antigen_residues, 3]
-batch["ag_mask"]    # [batch, max_antigen_residues]
+sample["antigen_sequence"]             # pipe-delimited released metadata
+sample["ag_sequences"]                 # per-chain released metadata
+sample["ag_sequences_from_residues"]   # per-chain validation reconstruction
+sample["ag_types"]
+sample["ag_chain_ids"]
+sample["antigen_ptm"]
+sample["antigen_iptm"]
+sample["antigen_min_pae"]
 ```
 
-Protein and peptide antigen coordinates use CA atoms. Hapten, carbohydrate, and other non-polymer antigens use one centroid per residue in `ToCACoords`, and `ag_sequences` contains CCD residue names separated by `-`.
+Protein/peptide antigen CA arrays are metadata-indexed. Nucleic-acid chains use
+metadata-indexed residue centroids. Hapten/carbohydrate chains use one centroid per CCD
+residue. `collate_antibodies` concatenates all antigen groups belonging to an entry and
+then pads across the batch.
 
-## Backbone Atom Loader
+```python
+batch["ag_coords"]  # [batch, max_antigen_positions, 3]
+batch["ag_mask"]    # [batch, max_antigen_positions]
+```
+
+Set `aa_antigen_only=True` to retain only protein and peptide antigens. The coordinate,
+sequence, type, and chain-ID lists are filtered with the same indices.
+
+## Backbone atom loader
 
 ```python
 from sable.transforms import ToBackboneAtoms
 
 ds = TorchSableDataset(
     root="~/data/sable",
+    version="0.2.0",
     split="train",
-    synthetic=False,
-    transform=ToBackboneAtoms(atom_names=("N", "CA", "C", "O"), include_antigen=True),
+    transform=ToBackboneAtoms(
+        atom_names=("N", "CA", "C", "O"),
+        include_antigen=True,
+        aa_antigen_only=True,
+    ),
 )
 ```
 
-`ToBackboneAtoms` returns heavy and light coordinates with shape `[residue, atom, xyz]` before batching. For antigens, the default `aa_antigen_only=False` returns all antigen atoms so Hapten and carbohydrate antigens are included. Set `aa_antigen_only=True` to keep only protein/peptide antigens with the requested backbone atom names.
+H/L and protein/peptide antigen arrays have shape `[sequence_position, atom, xyz]` before
+batching and use the same metadata-indexed masks. With `aa_antigen_only=False`, antigen
+atom output preserves the historical all-atom representation so non-polymers remain
+available.
 
-Protein structures have variable numbers of residues, so use `collate_antibodies` instead of PyTorch's default collate function for coordinate transforms.
+Use `collate_antibodies` rather than PyTorch's default collator for variable-length
+coordinate samples.
