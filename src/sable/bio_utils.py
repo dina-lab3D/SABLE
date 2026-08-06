@@ -115,9 +115,7 @@ def is_aa(residue, modified=True) -> bool:
     if isinstance(residue, Residue):
         residue_name = safe_str(residue.resname).strip().upper()
         if residue_name == "UNK":
-            hetero_flag = safe_str(residue.id[0]).strip()
-            is_missing = safe_str(residue.get_segid()).strip().lower() == "missing"
-            return not hetero_flag or is_missing
+            return True
         return biopython_is_aa(residue, standard=not modified)
 
     residue_name = safe_str(residue).strip().upper()

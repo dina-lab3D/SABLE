@@ -2,20 +2,19 @@
 
 SABLE 0.2.0 is the default release. The package downloads Zenodo record `21759053`
 (DOI `10.5281/zenodo.21759053`) unless another version or record is supplied.
-DockQ 2.1.3 is a required core dependency and is installed with the package.
 
 ## `sable.SableDataset`
 
 `SableDataset` is the main map-style interface for metadata rows and structures. It
-accepts either a release tree such as `~/data/sable/sable_v0.2.0/` or a cache root
-such as `~/data/sable/`. When `download=True`, it downloads and extracts the
+accepts either a release tree such as `data/sable_v0.2.0/` or a cache root
+such as `data`. When `download=True`, it downloads and extracts the
 requested release before loading metadata.
 
 ```python
 from sable import SableDataset
 
 ds = SableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     synthetic=False,
     non_redundant=True,
@@ -65,13 +64,13 @@ The metadata `split` column contains `train` and `test`. Use the frozen split fi
 then layer boolean filters on top:
 
 ```python
-SableDataset(root="~/data/sable", split="train")
-SableDataset(root="~/data/sable", split="test")
-SableDataset(root="~/data/sable", split="train", synthetic=False)
-SableDataset(root="~/data/sable", split="train", experimental=False)
-SableDataset(root="~/data/sable", split="train", synthetic=False, non_redundant=True)
-SableDataset(root="~/data/sable", has_antigen_only=True)
-SableDataset(root="~/data/sable", has_aa_antigen_only=True)
+SableDataset(root="data", split="train")
+SableDataset(root="data", split="test")
+SableDataset(root="data", split="train", synthetic=False)
+SableDataset(root="data", split="train", experimental=False)
+SableDataset(root="data", split="train", synthetic=False, non_redundant=True)
+SableDataset(root="data", has_antigen_only=True)
+SableDataset(root="data", has_aa_antigen_only=True)
 ```
 
 `synthetic=False` means only experimental entries. `experimental=False` means only
@@ -132,7 +131,7 @@ The residue-derived methods are retained for validation and structure-processing
 | `antigen_iptm` | Antigen-focused ipTM used to retain synthetic entries (`>= 0.8`). |
 | `antigen_min_pae` | Minimum antigen-focused PAE for synthetic entries. |
 
-The three `antigen_*` confidence values are populated only for synthetic entries and
+The confidence values are populated only for synthetic entries and
 are missing for experimental entries.
 
 ### Sequences, regions, and similarity
@@ -153,11 +152,10 @@ The CDR distance is
 match `1`, mismatch `0`, and gap `0`. Empty sequences return infinity, matching the
 split-generation implementation.
 
-Nearest-neighbour metadata is exposed with the corrected names
+Nearest-neighbour metadata is exposed with the names
 `closest_train_by_h_cdr3_distance`, `closest_train_h_cdr3_distance`,
 `closest_synthetic_by_h_cdr3_distance`, and
-`closest_synthetic_h_cdr3_distance`. Legacy `*_cdr3_edit_distance` input columns are
-migrated when metadata is loaded.
+`closest_synthetic_h_cdr3_distance`. 
 
 ### Structure, residues, and coordinates
 
@@ -211,7 +209,7 @@ from sable import TorchSableDataset
 from sable.transforms import ToCACoords
 
 train = TorchSableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     transform=ToCACoords(include_antigen=True),
 )
@@ -238,27 +236,24 @@ concatenated and then padded across the batch.
 
 ## Benchmark evaluation
 
-`sable.evaluation` reproduces the SABLE Figure 5 conventions.
-
 | API | Description |
 |---|---|
 | `rmsd(reference, prediction, ...)` | Paired-coordinate RMSD without superposition. |
-| `kabsch_align(reference, prediction, ...)` | Figure-5 Kabsch alignment of prediction onto reference. |
+| `kabsch_align(reference, prediction, ...)` | Kabsch alignment of prediction onto reference. |
 | `aligned_rmsd(reference, prediction, ...)` | RMSD after Kabsch alignment. |
 | `antibody_chain_aligned_rmsd(reference, prediction, chain)` | Metadata-indexed, globally sequence-mapped CA RMSD. |
 | `cdr_rmsd_after_framework_alignment(reference, prediction, chain, cdr)` | CDR CA RMSD after fitting FR1-FR4. |
 | `antibody_cdr_rmsds(reference, prediction)` | All six framework-aligned CDR RMSDs. |
-| `dockq(reference, prediction, ...)` | Official DockQ-v2 score using Figure-5 residue pairing and merged receptor/ligand chains. |
+| `dockq(reference, prediction, ...)` | DockQ-v2 score using residue pairing and merged receptor/ligand chains. |
 | `evaluate_antibody_prediction(...)` | Chain RMSD, CDR RMSD, sequence recovery, and DockQ when `include_dockq=True`. |
 
 The DockQ workflow globally pairs coordinate-bearing native/model residues using
 match `2`, mismatch `-1`, gap-open `-2`, and gap-extension `-0.5`; writes matched
 temporary chains; merges H/L as the receptor and protein/peptide antigen chains as the
-ligand; and calls `DockQ.DockQ.run_on_all_native_interfaces`. DockQ 2.1.3 is a
-required dependency and is installed automatically with SABLE.
+ligand; and calls `DockQ.DockQ.run_on_all_native_interfaces`.
 
 The returned keys include `dockq`, `dockq_irmsd`, `dockq_lrmsd`, `dockq_fnat`,
-`dockq_interfaces_json`, and residue-pairing diagnostics. The old coordinate-only
+`dockq_interfaces_json`, and residue-pairing diagnostics. Coordinate-only
 approximation remains available explicitly as `approximate_dockq_from_coordinates` and
 is not the SABLE benchmark score.
 
@@ -274,7 +269,7 @@ Audit every metadata row by reconstructing `antigen_sequence` from the processed
 structure:
 
 ```bash
-sable-validate ~/data/sable/sable_v0.2.0 --check-antigen-sequences
+sable-validate data/sable_v0.2.0 --check-antigen-sequences
 ```
 
 The equivalent Python API is `sable.validate_antigen_sequences(root)`. The integration
@@ -286,7 +281,7 @@ test in `tests/test_release_antigen_sequences.py` runs when
 ```python
 from sable.statistics import dataset_statistics
 
-report = dataset_statistics("~/data/sable/sable_v0.2.0", check_structures=True)
+report = dataset_statistics("data/sable_v0.2.0", check_structures=True)
 ```
 
 The report includes split composition, antigen types, antibody types, structural-quality

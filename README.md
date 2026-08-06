@@ -25,7 +25,7 @@ pytest
 from sable import SableDataset
 
 train = SableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     synthetic=False,
     non_redundant=True,
@@ -51,29 +51,29 @@ SABLE has two metadata splits: `train` and `test`. Training rows can be experime
 ```python
 from sable import SableDataset
 
-all_train = SableDataset(root="~/data/sable", split="train")
+all_train = SableDataset(root="data", split="train")
 
 experimental_train = SableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     synthetic=False,
 )
 
-synthetic_train = SableDataset(
-    root="~/data/sable",
+synthetic = SableDataset(
+    root="data",
     split="train",
     experimental=False,
 )
 
 non_redundant_experimental = SableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     synthetic=False,
     non_redundant=True,
 )
 
 protein_or_peptide_antigens = SableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     has_antigen_only=True,
     has_aa_antigen_only=True,
@@ -185,7 +185,7 @@ from sable.collate import collate_antibodies
 from sable.transforms import ToCACoords
 
 train = TorchSableDataset(
-    root="~/data/sable",
+    root="data",
     split="train",
     synthetic=False,
     non_redundant=True,
@@ -266,7 +266,7 @@ Download from Zenodo and create the release tree:
 
 ```bash
 sable-download \
-  --root ~/data/sable \
+  --root data \
   --version 0.2.0 \
   --record-id 21759053
 ```
@@ -276,27 +276,27 @@ Extract from an already downloaded flat Zenodo folder:
 ```bash
 sable-extract-release \
   --zenodo-upload /path/to/zenodo_upload \
-  --out ~/data/sable \
+  --out data \
   --version 0.2.0
 ```
 
 Validate a release tree, including the release-wide antigen sequence audit:
 
 ```bash
-sable-validate ~/data/sable/sable_v0.2.0 --check-antigen-sequences
+sable-validate data/sable_v0.2.0 --check-antigen-sequences
 ```
 
 Summarize a release tree or metadata file:
 
 ```bash
-sable-summary ~/data/sable/sable_v0.2.0
-sable-summary ~/data/sable/sable_v0.2.0 --json
-sable-summary ~/data/sable/sable_v0.2.0 --check-structures
+sable-summary data/sable_v0.2.0
+sable-summary data/sable_v0.2.0 --json
+sable-summary data/sable_v0.2.0 --check-structures
 ```
 
 ## Similarity terminology
 
-SABLE v0.2 uses an **LCS-derived HCDR3 distance**, computed as `max(lengths) - alignment_score` with match=1, mismatch=0 and gap=0. It is not Levenshtein edit distance. Legacy metadata column names are migrated on load to `closest_*_h_cdr3_distance`.
+SABLE v0.2 uses an **LCS-derived HCDR3 distance**, computed as `max(lengths) - alignment_score` with match=1, mismatch=0 and gap=0. 
 
 ## Benchmark Evaluation
 
@@ -319,7 +319,7 @@ recovery = sequence_recovery(reference_ab.heavy_sequence, predicted_ab.heavy_seq
 all_metrics = evaluate_antibody_prediction(reference_ab, predicted_ab)
 ```
 
-The chain and CDR RMSD functions reproduce the metadata-indexed, global-sequence-mapped, Kabsch-superposed Figure 5 implementation. CDR RMSD is measured after fitting the corresponding framework regions. `dockq(reference_ab, predicted_ab)` uses the official DockQ package and the same global sequence pairing, coordinate-bearing residue filtering, temporary-chain construction, and merged antibody-receptor/antigen-ligand workflow used for SABLE Figure 5. DockQ 2.1.3 is a required package dependency and is installed automatically with SABLE.
+The chain and CDR RMSD functions reproduce the metadata-indexed, global-sequence-mapped, Kabsch-superposed implementation. CDR RMSD is measured after fitting the corresponding framework regions. `dockq(reference_ab, predicted_ab)` uses the official DockQ package and the same global sequence pairing, coordinate-bearing residue filtering, temporary-chain construction, and a merged antibody-receptor/antigen-ligand workflow. 
 
 ```python
 scores = dockq(reference_ab, predicted_ab)
@@ -331,7 +331,7 @@ print(
 )
 ```
 
-The historical coordinate-only approximation remains available explicitly as `approximate_dockq_from_coordinates`.
+Coordinate-only approximation remains available explicitly as `approximate_dockq_from_coordinates`.
 
 ## Citation
 

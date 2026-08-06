@@ -333,7 +333,7 @@ class Antibody:
             raise RuntimeError(
                 f"Could not uniquely locate {chain}-chain sequence in shared PDB "
                 f"chain {chain_id!r} for entry {self.entry_id!r}; "
-                f"found {len(starts)} matches"
+                f"found {len(starts)} matches, full_sequence {full_sequence}, target_sequence {target_sequence}"
             )
         start = starts[0]
         return residues[start : start + len(target_sequence)]

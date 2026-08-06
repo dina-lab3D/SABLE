@@ -3,17 +3,6 @@
 ## Basic Installation
 
 ```bash
-pip install sable-antibody
-```
-
-The core installation includes PyTorch support and Parquet metadata loading:
-
-- `torch` powers `TorchSableDataset`, coordinate transforms, and collation.
-- `pyarrow` lets pandas read `metadata.parquet`.
-
-## Development Environment
-
-```bash
 git clone https://github.com/dina-lab3D/SABLE.git
 cd SABLE
 pip install -e ".[dev]"
@@ -24,20 +13,20 @@ The package is configured through `pyproject.toml`. Development extras include t
 
 ## Data Cache
 
-Use a cache directory outside the repository for full SABLE releases:
+Use a cache directory for full SABLE releases:
 
 ```python
 from sable import SableDataset
 
 ds = SableDataset(
-    root="~/data/sable",
-    version="0.1.0",
+    root="data",
+    version="0.2.0",
     download=True,
-    record_id="20809003",
+    record_id="21759053",
 )
 ```
 
-The first run downloads the flat Zenodo files, validates them, and extracts a `sable_v0.1.0/` release tree under the cache root. Later runs reuse the `.complete` release unless `overwrite=True`.
+The first run downloads the flat Zenodo files, validates them, and extracts a `sable_v0.2.0/` release tree under the cache root. Later runs reuse the `.complete` release unless `overwrite=True`.
 
 ## Installed Commands
 

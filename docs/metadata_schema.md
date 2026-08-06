@@ -57,20 +57,14 @@ must be non-negative, and retained synthetic entries satisfy `antigen_iptm >= 0.
 
 ## Leakage and nearest-neighbour columns
 
-The corrected v0.2 names are:
-
 - `closest_train_by_h_cdr3_distance`
 - `closest_train_h_cdr3_distance`
 - `closest_synthetic_by_h_cdr3_distance`
 - `closest_synthetic_h_cdr3_distance`
 
-The metric is the LCS-derived SABLE CDR distance, not Levenshtein edit distance. It is
+The metric is the LCS-derived SABLE CDR distance. It is
 computed as `max(len(a), len(b)) - alignment_score` with global match `1`, mismatch `0`,
 and gap `0`.
-
-For compatibility, `normalize_metadata()` migrates the old input aliases
-`*_by_cdr3_edit_distance` and `*_cdr3_edit_distance`. Conflicting old and new values
-raise an error; the normalized dataframe contains only the corrected names.
 
 Other leakage columns retain antigen BLAST statistics and variable-domain sequence
 identity against experimental and synthetic reference collections.

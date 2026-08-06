@@ -13,7 +13,7 @@ from sable.collate import collate_antibodies
 from sable.transforms import ToCACoords
 
 ds = TorchSableDataset(
-    root="~/data/sable",
+    root="data",
     version="0.2.0",
     split="train",
     synthetic=False,
@@ -72,7 +72,7 @@ sequence, type, and chain-ID lists are filtered with the same indices.
 from sable.transforms import ToBackboneAtoms
 
 ds = TorchSableDataset(
-    root="~/data/sable",
+    root="data",
     version="0.2.0",
     split="train",
     transform=ToBackboneAtoms(

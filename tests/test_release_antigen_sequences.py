@@ -18,6 +18,7 @@ def test_all_metadata_antigen_sequences_match_processed_structures():
     if not root:
         pytest.skip("Set SABLE_TEST_RELEASE_ROOT to run the full SABLE release audit")
     report = validate_antigen_sequences(root)
+    print(report)
     assert report["checked"] > 0
     assert report["checked"] == report["matches"]
     assert report["mismatches"] == 0
