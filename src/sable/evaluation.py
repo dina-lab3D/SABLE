@@ -381,13 +381,36 @@ def dockq(
     *,
     antigen_mapping: Mapping[int, int] | None = None,
     dockq_python_path: str | None = None,
+    minimum_chain_identity: float = 70.0,
+    minimum_target_coverage: float = 85.0,
+    minimum_candidate_coverage: float = 85.0,
+    minimum_length_ratio: float = 0.75,
+    mapping_identity_tolerance: float = 0.25,
+    max_antigen_mapping_permutations: int = 120,
+    dockq_mapping_tie_tolerance: float = 1e-6,
+    geometry_mapping_min_ca_pairs: int = 3,
 ) -> dict[str, Any]:
-    """Run official residue-paired, merged-interface DockQ-v2 evaluation."""
+    """Run symmetry-safe grouped DockQ-v2 evaluation used by SABLE Figure 5.
+
+    When ``antigen_mapping`` is omitted, protein/peptide antigen chains are
+    assigned by sequence. Ambiguous near-optimal assignments are evaluated with
+    grouped DockQ and the highest-scoring mapping is retained. Large symmetric
+    permutation sets use the Figure-5 geometry fallback after antibody
+    superposition. Passing ``antigen_mapping`` explicitly bypasses this search.
+    """
     return official_dockq(
         reference,
         prediction,
         antigen_mapping=antigen_mapping,
         dockq_python_path=dockq_python_path,
+        minimum_chain_identity=minimum_chain_identity,
+        minimum_target_coverage=minimum_target_coverage,
+        minimum_candidate_coverage=minimum_candidate_coverage,
+        minimum_length_ratio=minimum_length_ratio,
+        mapping_identity_tolerance=mapping_identity_tolerance,
+        max_antigen_mapping_permutations=max_antigen_mapping_permutations,
+        dockq_mapping_tie_tolerance=dockq_mapping_tie_tolerance,
+        geometry_mapping_min_ca_pairs=geometry_mapping_min_ca_pairs,
     )
 
 

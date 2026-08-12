@@ -24,6 +24,12 @@ from Bio.PDB.Chain import Chain
 from Bio.PDB.Model import Model
 from Bio.PDB.Structure import Structure
 
+from .bio_utils import (
+    bio_residues_to_seq,
+    is_aa,
+    metadata_indexed_ca_coords,
+    needleman_wunsch_mapping,
+)
 from .utils import is_aa_antigen
 
 if TYPE_CHECKING:
@@ -274,23 +280,448 @@ def _add_physical_mapping(
     chain_map[native_chain_id] = model_chain_id
 
 
-def official_dockq(
+
+def _assignment_residues(chain: Any) -> list[Any]:
+    """Return amino-acid residues used by the current Figure 5 chain mapper."""
+    return [
+        residue
+        for residue in chain.get_residues()
+        if is_aa(residue, modified=True)
+    ]
+
+
+def _assignment_chain_sequence(chain: Any) -> str:
+    """Return the SABLE one-letter chain sequence used for chain assignment."""
+    sequence = bio_residues_to_seq(_assignment_residues(chain))
+    return "".join(character for character in sequence.upper() if character.isalpha())
+
+
+def _protein_antigen_indices(antibody: "Antibody") -> list[int]:
+    return [
+        index
+        for index, antigen_type in enumerate(antibody.antigen_types)
+        if is_aa_antigen(antigen_type)
+    ]
+
+
+def _antigen_assignment_sequences(
+    reference: "Antibody",
+    prediction: "Antibody",
+    native_model: Any,
+    prediction_model: Any,
+) -> tuple[dict[int, str], dict[int, str]]:
+    """Return structure-derived protein/peptide antigen sequences by metadata index."""
+    targets: dict[int, str] = {}
+    candidates: dict[int, str] = {}
+
+    for antibody, model, indices, output, label in (
+        (reference, native_model, _protein_antigen_indices(reference), targets, "native"),
+        (
+            prediction,
+            prediction_model,
+            _protein_antigen_indices(prediction),
+            candidates,
+            "prediction",
+        ),
+    ):
+        chain_ids = antibody.antigen_chain_ids
+        selected_chain_ids: list[str] = []
+        for index in indices:
+            if index >= len(chain_ids):
+                raise ValueError(f"{label} antigen metadata index {index} has no chain ID")
+            chain_id = chain_ids[index]
+            if chain_id not in model:
+                raise ValueError(f"{label} antigen chain {chain_id!r} is absent")
+            if chain_id in selected_chain_ids:
+                raise ValueError(
+                    f"{label} protein/peptide antigen chain {chain_id!r} occurs more than once "
+                    "in antigen_chain_id; DockQ chain assignment requires unique physical chains"
+                )
+            sequence = _assignment_chain_sequence(model[chain_id])
+            if not sequence:
+                raise ValueError(
+                    f"{label} antigen chain {chain_id!r} has no amino-acid sequence for mapping"
+                )
+            output[index] = sequence
+            selected_chain_ids.append(chain_id)
+    return targets, candidates
+
+
+def _assignment_metric_matrix(
+    targets: Mapping[int, str],
+    candidates: Mapping[int, str],
+) -> tuple[list[int], list[int], np.ndarray, list[list[dict[str, float]]]]:
+    target_ids = list(targets)
+    candidate_ids = list(candidates)
+    scores = np.zeros((len(target_ids), len(candidate_ids)), dtype=np.float64)
+    metrics_matrix: list[list[dict[str, float]]] = []
+    for row_index, target_id in enumerate(target_ids):
+        row: list[dict[str, float]] = []
+        for column_index, candidate_id in enumerate(candidate_ids):
+            _, metrics = sequence_alignment_pairs(
+                targets[target_id], candidates[candidate_id]
+            )
+            row.append(metrics)
+            scores[row_index, column_index] = float(metrics["assignment_score"])
+        metrics_matrix.append(row)
+    return target_ids, candidate_ids, scores, metrics_matrix
+
+
+def _jsonable_metrics(metrics: Mapping[str, float]) -> dict[str, float | int]:
+    integer_fields = {"matches", "aligned_pairs", "target_length", "candidate_length"}
+    return {
+        key: int(value) if key in integer_fields else float(value)
+        for key, value in metrics.items()
+    }
+
+
+def _linear_sum_assignment(cost_matrix: np.ndarray) -> list[tuple[int, int]]:
+    """Solve a rectangular minimum-cost assignment without a SciPy dependency.
+
+    This is the Hungarian shortest-augmenting-path algorithm for ``n_rows <=
+    n_columns``. It is used for the same two linear assignments as Figure 5:
+    maximum sequence-assignment score (by negating scores) and minimum
+    post-antibody-alignment antigen-chain RMSD.
+    """
+    costs = np.asarray(cost_matrix, dtype=np.float64)
+    if costs.ndim != 2:
+        raise ValueError(f"cost_matrix must be two-dimensional, got {costs.shape}")
+    n_rows, n_columns = costs.shape
+    if n_rows == 0:
+        return []
+    if n_columns < n_rows:
+        raise ValueError("assignment requires at least as many columns as rows")
+
+    finite_values = costs[np.isfinite(costs)]
+    if finite_values.size == 0:
+        raise ValueError("assignment matrix contains no finite costs")
+    scale = max(1.0, float(np.max(np.abs(finite_values))))
+    forbidden = scale * 1.0e9
+    work = np.where(np.isfinite(costs), costs, forbidden)
+
+    # 1-indexed formulation of the rectangular Hungarian algorithm.
+    u = np.zeros(n_rows + 1, dtype=np.float64)
+    v = np.zeros(n_columns + 1, dtype=np.float64)
+    p = np.zeros(n_columns + 1, dtype=np.int64)
+    way = np.zeros(n_columns + 1, dtype=np.int64)
+
+    for row in range(1, n_rows + 1):
+        p[0] = row
+        minv = np.full(n_columns + 1, np.inf, dtype=np.float64)
+        used = np.zeros(n_columns + 1, dtype=bool)
+        column0 = 0
+        while True:
+            used[column0] = True
+            row0 = int(p[column0])
+            delta = np.inf
+            column1 = 0
+            for column in range(1, n_columns + 1):
+                if used[column]:
+                    continue
+                current = work[row0 - 1, column - 1] - u[row0] - v[column]
+                if current < minv[column] - 1e-12:
+                    minv[column] = current
+                    way[column] = column0
+                if (
+                    minv[column] < delta - 1e-12
+                    or (
+                        abs(float(minv[column] - delta)) <= 1e-12
+                        and (column1 == 0 or column < column1)
+                    )
+                ):
+                    delta = float(minv[column])
+                    column1 = column
+            if not np.isfinite(delta):
+                raise ValueError("no complete finite assignment")
+            for column in range(n_columns + 1):
+                if used[column]:
+                    u[p[column]] += delta
+                    v[column] -= delta
+                else:
+                    minv[column] -= delta
+            column0 = column1
+            if p[column0] == 0:
+                break
+        while True:
+            column1 = int(way[column0])
+            p[column0] = p[column1]
+            column0 = column1
+            if column0 == 0:
+                break
+
+    assignment = [
+        (int(p[column]) - 1, column - 1)
+        for column in range(1, n_columns + 1)
+        if p[column] != 0
+    ]
+    assignment.sort()
+    return assignment
+
+
+def _enumerate_antigen_assignments(
+    targets: Mapping[int, str],
+    candidates: Mapping[int, str],
+    *,
+    minimum_chain_identity: float,
+    minimum_target_coverage: float,
+    minimum_candidate_coverage: float,
+    minimum_length_ratio: float,
+    mapping_identity_tolerance: float,
+    max_assignments: int,
+) -> dict[str, Any]:
+    """Enumerate Figure-5 near-optimal one-to-one antigen assignments.
+
+    The assignment score and coverage constraints are identical to those used by
+    the manuscript Figure 5 pipeline.  The search is branch-and-bound so SABLE
+    does not need SciPy merely to solve the chain-assignment problem.
+    """
+    target_ids, candidate_ids, scores, metrics_matrix = _assignment_metric_matrix(
+        targets, candidates
+    )
+    diagnostics: dict[str, Any] = {
+        "targets": target_ids,
+        "candidates": candidate_ids,
+        "identity_matrix": {
+            target_id: {
+                candidate_id: float(scores[i, j])
+                for j, candidate_id in enumerate(candidate_ids)
+            }
+            for i, target_id in enumerate(target_ids)
+        },
+        "match_metrics": {
+            target_id: {
+                candidate_id: _jsonable_metrics(metrics_matrix[i][j])
+                for j, candidate_id in enumerate(candidate_ids)
+            }
+            for i, target_id in enumerate(target_ids)
+        },
+        "minimum_identity": float(minimum_chain_identity),
+        "minimum_target_coverage": float(minimum_target_coverage),
+        "minimum_candidate_coverage": float(minimum_candidate_coverage),
+        "minimum_length_ratio": float(minimum_length_ratio),
+        "identity_tolerance": float(mapping_identity_tolerance),
+        "assignments": [],
+        "truncated": False,
+        "best_total_identity": float("nan"),
+        "missing_targets": [],
+        "rejected_candidates": {},
+    }
+    if not target_ids:
+        diagnostics["best_total_identity"] = 0.0
+        diagnostics["assignments"] = [
+            {
+                "mapping": {},
+                "identities": {},
+                "match_metrics": {},
+                "total_identity": 0.0,
+                "minimum_assigned_identity": float("nan"),
+            }
+        ]
+        return diagnostics
+    if len(candidate_ids) < len(target_ids):
+        diagnostics["missing_targets"] = list(target_ids)
+        return diagnostics
+
+    allowed = np.zeros_like(scores, dtype=bool)
+    for i, target_id in enumerate(target_ids):
+        rejected: dict[int, list[str]] = {}
+        for j, candidate_id in enumerate(candidate_ids):
+            metrics = metrics_matrix[i][j]
+            reasons: list[str] = []
+            if float(metrics["assignment_score"]) < float(minimum_chain_identity):
+                reasons.append("identity")
+            if float(metrics["target_coverage"]) < float(minimum_target_coverage):
+                reasons.append("target_coverage")
+            if float(metrics["candidate_coverage"]) < float(minimum_candidate_coverage):
+                reasons.append("candidate_coverage")
+            if float(metrics["length_ratio"]) < float(minimum_length_ratio):
+                reasons.append("length_ratio")
+            if reasons:
+                rejected[candidate_id] = reasons
+            else:
+                allowed[i, j] = True
+        if rejected:
+            diagnostics["rejected_candidates"][target_id] = rejected
+
+    viable_by_row = {
+        i: [j for j in range(len(candidate_ids)) if bool(allowed[i, j])]
+        for i in range(len(target_ids))
+    }
+    diagnostics["missing_targets"] = [
+        target_ids[i] for i, viable in viable_by_row.items() if not viable
+    ]
+    if diagnostics["missing_targets"]:
+        return diagnostics
+
+    search_order = sorted(
+        range(len(target_ids)),
+        key=lambda i: (len(viable_by_row[i]), target_ids[i]),
+    )
+
+    invalid_cost = 1.0e12
+    best_pairs = _linear_sum_assignment(
+        np.where(allowed, -scores, invalid_cost)
+    )
+    if len(best_pairs) != len(target_ids) or any(
+        not bool(allowed[i, j]) for i, j in best_pairs
+    ):
+        return diagnostics
+    best_total = float(sum(scores[i, j] for i, j in best_pairs))
+    diagnostics["best_total_identity"] = best_total
+    threshold = float(best_total) - max(0.0, float(mapping_identity_tolerance))
+    cap = max(1, int(max_assignments))
+    retained: list[dict[str, Any]] = []
+
+    def optimistic_upper_bound(rows: Sequence[int], used: set[int]) -> float:
+        total = 0.0
+        for i in rows:
+            available = [scores[i, j] for j in viable_by_row[i] if j not in used]
+            if not available:
+                return -np.inf
+            total += float(max(available))
+        return total
+
+    def enumerate_near_optimal(
+        depth: int,
+        used: set[int],
+        chosen: dict[int, int],
+        total: float,
+    ) -> None:
+        if diagnostics["truncated"]:
+            return
+        remaining = search_order[depth:]
+        upper = optimistic_upper_bound(remaining, used)
+        if not np.isfinite(upper) or total + upper < threshold - 1e-12:
+            return
+        if depth == len(search_order):
+            if total < threshold - 1e-12:
+                return
+            mapping = {
+                target_ids[i]: candidate_ids[j]
+                for i, j in chosen.items()
+            }
+            identities = {
+                target_ids[i]: float(scores[i, j])
+                for i, j in chosen.items()
+            }
+            assigned_metrics = {
+                target_ids[i]: _jsonable_metrics(metrics_matrix[i][j])
+                for i, j in chosen.items()
+            }
+            retained.append(
+                {
+                    "mapping": mapping,
+                    "identities": identities,
+                    "match_metrics": assigned_metrics,
+                    "total_identity": float(total),
+                    "minimum_assigned_identity": float(min(identities.values())),
+                }
+            )
+            if len(retained) > cap:
+                diagnostics["truncated"] = True
+            return
+
+        i = search_order[depth]
+        options = sorted(
+            viable_by_row[i],
+            key=lambda j: (-float(scores[i, j]), candidate_ids[j]),
+        )
+        for j in options:
+            if j in used:
+                continue
+            chosen[i] = j
+            used.add(j)
+            enumerate_near_optimal(
+                depth + 1,
+                used,
+                chosen,
+                total + float(scores[i, j]),
+            )
+            used.remove(j)
+            chosen.pop(i, None)
+            if diagnostics["truncated"]:
+                return
+
+    enumerate_near_optimal(0, set(), {}, 0.0)
+    if diagnostics["truncated"]:
+        retained = retained[:cap]
+    retained.sort(
+        key=lambda item: (
+            -float(item["total_identity"]),
+            json.dumps(item["mapping"], sort_keys=True),
+        )
+    )
+    diagnostics["assignments"] = retained
+    return diagnostics
+
+
+def antigen_sequence_assignments(
     reference: "Antibody",
     prediction: "Antibody",
     *,
-    antigen_mapping: Mapping[int, int] | None = None,
-    dockq_python_path: str | Path | None = None,
+    minimum_chain_identity: float = 70.0,
+    minimum_target_coverage: float = 85.0,
+    minimum_candidate_coverage: float = 85.0,
+    minimum_length_ratio: float = 0.75,
+    mapping_identity_tolerance: float = 0.25,
+    max_antigen_mapping_permutations: int = 120,
 ) -> dict[str, Any]:
-    """Run the official residue-paired, merged-interface Figure-5 DockQ workflow.
+    """Return Figure-5 protein/peptide antigen-chain assignment candidates.
 
-    Physical native/model chains are paired by their SABLE H/L roles and by
-    protein/peptide antigen metadata order. Shared-chain scFvs are copied once,
-    matching the Figure 5 implementation. ``antigen_mapping`` may map native
-    antigen metadata indices to prediction antigen metadata indices.
+    Sequences are reconstructed from the native and prediction structures with
+    the current SABLE amino-acid rules.  Complete one-to-one mappings are kept
+    when they satisfy the Figure 5 identity/coverage constraints and their sum
+    of assignment scores is within ``mapping_identity_tolerance`` of optimum.
     """
     native_model = reference.load_structure()
     prediction_model = prediction.load_structure()
+    targets, candidates = _antigen_assignment_sequences(
+        reference, prediction, native_model, prediction_model
+    )
+    return _enumerate_antigen_assignments(
+        targets,
+        candidates,
+        minimum_chain_identity=minimum_chain_identity,
+        minimum_target_coverage=minimum_target_coverage,
+        minimum_candidate_coverage=minimum_candidate_coverage,
+        minimum_length_ratio=minimum_length_ratio,
+        mapping_identity_tolerance=mapping_identity_tolerance,
+        max_assignments=max_antigen_mapping_permutations,
+    )
 
+
+def _normalize_antigen_mapping(
+    antigen_mapping: Mapping[int, int],
+    native_indices: Sequence[int],
+    model_indices: Sequence[int],
+) -> dict[int, int]:
+    mapping = {int(key): int(value) for key, value in dict(antigen_mapping).items()}
+    native_set = set(native_indices)
+    model_set = set(model_indices)
+    unknown_native = sorted(set(mapping) - native_set)
+    if unknown_native:
+        raise ValueError(f"unknown native antigen metadata indices: {unknown_native}")
+    missing_native = sorted(native_set - set(mapping))
+    if missing_native:
+        raise ValueError(f"native antigen metadata indices have no prediction mapping: {missing_native}")
+    unknown_model = sorted(set(mapping.values()) - model_set)
+    if unknown_model:
+        raise ValueError(f"unknown prediction antigen metadata indices: {unknown_model}")
+    if len(set(mapping.values())) != len(mapping):
+        raise ValueError("antigen_mapping must be one-to-one")
+    return mapping
+
+
+def _fixed_mapping_dockq(
+    reference: "Antibody",
+    prediction: "Antibody",
+    mapping: Mapping[int, int],
+    *,
+    native_model: Any,
+    prediction_model: Any,
+    dockq_python_path: str | Path | None,
+) -> dict[str, Any]:
+    """Evaluate one explicit antigen mapping with the merged Figure-5 DockQ."""
     chain_map: dict[str, str] = {}
     native_antibody: list[str] = []
     for role, native_chain_id, model_chain_id in (
@@ -311,30 +742,13 @@ def official_dockq(
         native_antibody.append(native_chain_id)
     native_antibody = list(dict.fromkeys(native_antibody))
 
-    native_indices = [
-        index
-        for index, antigen_type in enumerate(reference.antigen_types)
-        if is_aa_antigen(antigen_type)
-    ]
-    model_indices = [
-        index
-        for index, antigen_type in enumerate(prediction.antigen_types)
-        if is_aa_antigen(antigen_type)
-    ]
-    mapping = {int(key): int(value) for key, value in dict(antigen_mapping or {}).items()}
-    if not mapping:
-        if len(native_indices) != len(model_indices):
-            raise ValueError(
-                "reference and prediction have different numbers of protein/peptide "
-                "antigen chains; provide antigen_mapping"
-            )
-        mapping = dict(zip(native_indices, model_indices))
-
+    native_indices = _protein_antigen_indices(reference)
     native_antigen: list[str] = []
+    antigen_chain_mapping: dict[str, str] = {}
     for native_index in native_indices:
         if native_index not in mapping:
             raise ValueError(f"native antigen index {native_index} has no prediction mapping")
-        model_index = mapping[native_index]
+        model_index = int(mapping[native_index])
         if native_index >= len(reference.antigen_chain_ids):
             raise ValueError("native antigen index is out of range")
         if model_index >= len(prediction.antigen_chain_ids):
@@ -351,6 +765,7 @@ def official_dockq(
             model_chain_id,
             role=f"antigen {native_index}->{model_index}",
         )
+        antigen_chain_mapping[native_chain_id] = model_chain_id
         native_antigen.append(native_chain_id)
     native_antigen = list(dict.fromkeys(native_antigen))
 
@@ -413,7 +828,469 @@ def official_dockq(
         "dockq_interfaces_json": json.dumps([interface_record], sort_keys=True),
         "dockq_pairing_json": json.dumps(pairing_records, sort_keys=True),
         "dockq_pairing_records": pairing_records,
+        "dockq_antigen_chain_mapping": antigen_chain_mapping,
     }
 
 
-__all__ = ["official_dockq", "sequence_alignment_pairs"]
+def _kabsch_transform(
+    reference_coordinates: np.ndarray,
+    prediction_coordinates: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    reference_coordinates = np.asarray(reference_coordinates, dtype=np.float64)
+    prediction_coordinates = np.asarray(prediction_coordinates, dtype=np.float64)
+    if (
+        reference_coordinates.ndim != 2
+        or prediction_coordinates.ndim != 2
+        or reference_coordinates.shape != prediction_coordinates.shape
+        or reference_coordinates.shape[1:] != (3,)
+        or len(reference_coordinates) == 0
+    ):
+        raise ValueError("Kabsch inputs must be matching non-empty [n, 3] arrays")
+    reference_center = reference_coordinates.mean(axis=0)
+    prediction_center = prediction_coordinates.mean(axis=0)
+    covariance = (
+        prediction_coordinates - prediction_center
+    ).T @ (reference_coordinates - reference_center)
+    u, _, vt = np.linalg.svd(covariance)
+    rotation = u @ vt
+    if np.linalg.det(rotation) < 0:
+        u[:, -1] *= -1
+        rotation = u @ vt
+    translation = reference_center - prediction_center @ rotation
+    return rotation, translation
+
+
+def _antibody_alignment_transform(
+    reference: "Antibody",
+    prediction: "Antibody",
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Return the Figure-5 antibody superposition used by geometry fallback."""
+    reference_parts: list[np.ndarray] = []
+    prediction_parts: list[np.ndarray] = []
+    for role in ("H", "L"):
+        if role == "H":
+            sequence = reference.heavy_sequence
+            reference_residues = reference.heavy_residues
+            prediction_residues = prediction.heavy_residues
+        else:
+            sequence = reference.light_sequence
+            reference_residues = reference.light_residues
+            prediction_residues = prediction.light_residues
+        if not sequence:
+            continue
+        reference_coords, reference_mask = metadata_indexed_ca_coords(
+            reference_residues, sequence
+        )
+        prediction_coords, prediction_mask = metadata_indexed_ca_coords(
+            prediction_residues, sequence
+        )
+        valid = (
+            reference_mask
+            & prediction_mask
+            & np.isfinite(reference_coords).all(axis=1)
+            & np.isfinite(prediction_coords).all(axis=1)
+        )
+        if valid.any():
+            reference_parts.append(reference_coords[valid].astype(np.float64))
+            prediction_parts.append(prediction_coords[valid].astype(np.float64))
+    if not reference_parts:
+        raise ValueError("no paired antibody C-alpha coordinates for geometric mapping")
+    reference_all = np.concatenate(reference_parts, axis=0)
+    prediction_all = np.concatenate(prediction_parts, axis=0)
+    rotation, translation = _kabsch_transform(reference_all, prediction_all)
+    return rotation, translation, int(len(reference_all))
+
+
+def _chain_ca_rmsd_after_transform(
+    native_chain: Any,
+    prediction_chain: Any,
+    rotation: np.ndarray,
+    translation: np.ndarray,
+) -> tuple[float, int]:
+    native_residues = _assignment_residues(native_chain)
+    prediction_residues = _assignment_residues(prediction_chain)
+    native_sequence = bio_residues_to_seq(native_residues).upper()
+    prediction_sequence = bio_residues_to_seq(prediction_residues).upper()
+    mapping = needleman_wunsch_mapping(native_sequence, prediction_sequence)
+    native_coords: list[np.ndarray] = []
+    prediction_coords: list[np.ndarray] = []
+    for native_index, prediction_index in mapping.items():
+        if native_index >= len(native_residues) or prediction_index >= len(prediction_residues):
+            continue
+        native_residue = native_residues[native_index]
+        prediction_residue = prediction_residues[prediction_index]
+        if "CA" not in native_residue or "CA" not in prediction_residue:
+            continue
+        native_coordinate = np.asarray(native_residue["CA"].coord, dtype=np.float64)
+        prediction_coordinate = np.asarray(prediction_residue["CA"].coord, dtype=np.float64)
+        if np.isfinite(native_coordinate).all() and np.isfinite(prediction_coordinate).all():
+            native_coords.append(native_coordinate)
+            prediction_coords.append(prediction_coordinate)
+    if not native_coords:
+        return float("inf"), 0
+    native_array = np.asarray(native_coords, dtype=np.float64)
+    prediction_array = np.asarray(prediction_coords, dtype=np.float64)
+    transformed = prediction_array @ rotation + translation
+    differences = native_array - transformed
+    value = float(np.sqrt(np.mean(np.sum(differences * differences, axis=1))))
+    return value, int(len(native_array))
+
+
+def _geometry_antigen_mapping(
+    reference: "Antibody",
+    prediction: "Antibody",
+    native_model: Any,
+    prediction_model: Any,
+    targets: Mapping[int, str],
+    candidates: Mapping[int, str],
+    *,
+    minimum_chain_identity: float,
+    minimum_target_coverage: float,
+    minimum_candidate_coverage: float,
+    minimum_length_ratio: float,
+    geometry_mapping_min_ca_pairs: int,
+) -> dict[str, Any]:
+    """Resolve a large symmetric antigen assignment after antibody superposition."""
+    rotation, translation, antibody_pairs = _antibody_alignment_transform(
+        reference, prediction
+    )
+    target_ids = list(targets)
+    candidate_ids = list(candidates)
+    costs = np.full((len(target_ids), len(candidate_ids)), np.inf, dtype=np.float64)
+    identities = np.zeros_like(costs)
+    pair_counts = np.zeros_like(costs, dtype=np.int64)
+    match_metrics: list[list[dict[str, float]]] = []
+
+    for row_index, native_index in enumerate(target_ids):
+        metrics_row: list[dict[str, float]] = []
+        native_chain_id = reference.antigen_chain_ids[native_index]
+        for column_index, model_index in enumerate(candidate_ids):
+            _, metrics = sequence_alignment_pairs(
+                targets[native_index], candidates[model_index]
+            )
+            metrics_row.append(metrics)
+            identity = float(metrics["assignment_score"])
+            identities[row_index, column_index] = identity
+            if (
+                identity < minimum_chain_identity
+                or float(metrics["target_coverage"]) < minimum_target_coverage
+                or float(metrics["candidate_coverage"]) < minimum_candidate_coverage
+                or float(metrics["length_ratio"]) < minimum_length_ratio
+            ):
+                continue
+            model_chain_id = prediction.antigen_chain_ids[model_index]
+            cost, pair_count = _chain_ca_rmsd_after_transform(
+                native_model[native_chain_id],
+                prediction_model[model_chain_id],
+                rotation,
+                translation,
+            )
+            pair_counts[row_index, column_index] = pair_count
+            if pair_count >= int(geometry_mapping_min_ca_pairs) and np.isfinite(cost):
+                costs[row_index, column_index] = cost
+        match_metrics.append(metrics_row)
+
+    assigned_pairs_matrix = _linear_sum_assignment(costs)
+    if len(assigned_pairs_matrix) != len(target_ids) or any(
+        not np.isfinite(costs[i, j]) for i, j in assigned_pairs_matrix
+    ):
+        raise ValueError("no complete finite geometry-based antigen assignment")
+    mapping = {
+        target_ids[i]: candidate_ids[j]
+        for i, j in assigned_pairs_matrix
+    }
+    row_lookup = {target_id: i for i, target_id in enumerate(target_ids)}
+    column_lookup = {candidate_id: j for j, candidate_id in enumerate(candidate_ids)}
+    assigned_identities: dict[int, float] = {}
+    assigned_rmsds: dict[int, float] = {}
+    assigned_pairs: dict[int, int] = {}
+    assigned_metrics: dict[int, dict[str, float | int]] = {}
+    for target_id, candidate_id in mapping.items():
+        i = row_lookup[target_id]
+        j = column_lookup[candidate_id]
+        assigned_identities[target_id] = float(identities[i, j])
+        assigned_rmsds[target_id] = float(costs[i, j])
+        assigned_pairs[target_id] = int(pair_counts[i, j])
+        assigned_metrics[target_id] = _jsonable_metrics(match_metrics[i][j])
+    return {
+        "mapping": mapping,
+        "identities": assigned_identities,
+        "match_metrics": assigned_metrics,
+        "post_antibody_alignment_chain_rmsd": assigned_rmsds,
+        "paired_ca_counts": assigned_pairs,
+        "antibody_alignment_ca_pairs": antibody_pairs,
+        "total_geometry_cost": float(sum(assigned_rmsds.values())),
+    }
+
+
+def _mapping_chain_ids(
+    reference: "Antibody",
+    prediction: "Antibody",
+    mapping: Mapping[int, int],
+) -> dict[str, str]:
+    return {
+        reference.antigen_chain_ids[native_index]: prediction.antigen_chain_ids[model_index]
+        for native_index, model_index in mapping.items()
+    }
+
+
+def _attach_mapping_diagnostics(
+    result: dict[str, Any],
+    reference: "Antibody",
+    prediction: "Antibody",
+    mapping: Mapping[int, int],
+    *,
+    method: str,
+    sequence_diagnostics: Mapping[str, Any],
+    candidate_results: Sequence[Mapping[str, Any]],
+    candidates_tested: int,
+    tie_count: int,
+    geometry_resolution: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    mapping_dict = {int(key): int(value) for key, value in mapping.items()}
+    chain_mapping = _mapping_chain_ids(reference, prediction, mapping_dict)
+    diagnostics = {
+        "method": method,
+        "selected_mapping": mapping_dict,
+        "selected_chain_mapping": chain_mapping,
+        "candidate_count": len(sequence_diagnostics.get("assignments", [])),
+        "candidates_tested": int(candidates_tested),
+        "dockq_tie_count": int(tie_count),
+        "sequence_assignment": dict(sequence_diagnostics),
+        "candidate_results": list(candidate_results),
+        "geometry_resolution": dict(geometry_resolution or {}),
+    }
+    result.update(
+        {
+            "dockq_antigen_mapping": mapping_dict,
+            "dockq_antigen_chain_mapping": chain_mapping,
+            "dockq_antigen_mapping_method": method,
+            "dockq_antigen_mapping_candidate_count": int(diagnostics["candidate_count"]),
+            "dockq_antigen_mapping_candidates_tested": int(candidates_tested),
+            "dockq_antigen_mapping_tie_count": int(tie_count),
+            "dockq_antigen_mapping_diagnostics": diagnostics,
+            "dockq_antigen_mapping_diagnostics_json": json.dumps(
+                diagnostics, sort_keys=True
+            ),
+        }
+    )
+    return result
+
+
+def official_dockq(
+    reference: "Antibody",
+    prediction: "Antibody",
+    *,
+    antigen_mapping: Mapping[int, int] | None = None,
+    dockq_python_path: str | Path | None = None,
+    minimum_chain_identity: float = 70.0,
+    minimum_target_coverage: float = 85.0,
+    minimum_candidate_coverage: float = 85.0,
+    minimum_length_ratio: float = 0.75,
+    mapping_identity_tolerance: float = 0.25,
+    max_antigen_mapping_permutations: int = 120,
+    dockq_mapping_tie_tolerance: float = 1e-6,
+    geometry_mapping_min_ca_pairs: int = 3,
+) -> dict[str, Any]:
+    """Run symmetry-safe grouped antibody-antigen DockQ evaluation.
+
+    Heavy and light chains are merged into one receptor and all protein/peptide
+    antigen chains into one ligand, matching SABLE Figure 5.  When
+    ``antigen_mapping`` is omitted, SABLE derives sequence-compatible one-to-one
+    antigen assignments using the same chain alignment, identity/coverage
+    thresholds, and near-optimal tolerance as Figure 5.  If multiple assignments
+    remain, every feasible mapping is evaluated and the mapping with the highest
+    grouped DockQ is retained.  Large permutation sets are resolved by minimizing
+    antigen-chain C-alpha RMSD after antibody superposition, again matching the
+    Figure 5 fallback.
+
+    Passing ``antigen_mapping`` explicitly bypasses automatic assignment and
+    evaluates that metadata-index mapping directly.
+    """
+    native_model = reference.load_structure()
+    prediction_model = prediction.load_structure()
+    native_indices = _protein_antigen_indices(reference)
+    model_indices = _protein_antigen_indices(prediction)
+    if not native_indices:
+        raise ValueError("no mapped protein/peptide antigen chains are available for DockQ")
+
+    if antigen_mapping is not None:
+        mapping = _normalize_antigen_mapping(
+            antigen_mapping, native_indices, model_indices
+        )
+        result = _fixed_mapping_dockq(
+            reference,
+            prediction,
+            mapping,
+            native_model=native_model,
+            prediction_model=prediction_model,
+            dockq_python_path=dockq_python_path,
+        )
+        return _attach_mapping_diagnostics(
+            result,
+            reference,
+            prediction,
+            mapping,
+            method="explicit_mapping",
+            sequence_diagnostics={"assignments": []},
+            candidate_results=[],
+            candidates_tested=1,
+            tie_count=0,
+        )
+
+    targets, candidates = _antigen_assignment_sequences(
+        reference, prediction, native_model, prediction_model
+    )
+    sequence_diagnostics = _enumerate_antigen_assignments(
+        targets,
+        candidates,
+        minimum_chain_identity=minimum_chain_identity,
+        minimum_target_coverage=minimum_target_coverage,
+        minimum_candidate_coverage=minimum_candidate_coverage,
+        minimum_length_ratio=minimum_length_ratio,
+        mapping_identity_tolerance=mapping_identity_tolerance,
+        max_assignments=max_antigen_mapping_permutations,
+    )
+    assignments = list(sequence_diagnostics.get("assignments", []))
+    if not assignments and not sequence_diagnostics.get("truncated"):
+        raise ValueError(
+            "no complete one-to-one coverage-aware prediction-chain assignment was "
+            "available for every protein/peptide antigen chain; diagnostics="
+            + json.dumps(sequence_diagnostics, sort_keys=True)
+        )
+
+    candidate_results: list[dict[str, Any]] = []
+    tie_count = 0
+    geometry_resolution: dict[str, Any] | None = None
+
+    if bool(sequence_diagnostics.get("truncated")):
+        geometry_resolution = _geometry_antigen_mapping(
+            reference,
+            prediction,
+            native_model,
+            prediction_model,
+            targets,
+            candidates,
+            minimum_chain_identity=minimum_chain_identity,
+            minimum_target_coverage=minimum_target_coverage,
+            minimum_candidate_coverage=minimum_candidate_coverage,
+            minimum_length_ratio=minimum_length_ratio,
+            geometry_mapping_min_ca_pairs=geometry_mapping_min_ca_pairs,
+        )
+        mapping = dict(geometry_resolution["mapping"])
+        result = _fixed_mapping_dockq(
+            reference,
+            prediction,
+            mapping,
+            native_model=native_model,
+            prediction_model=prediction_model,
+            dockq_python_path=dockq_python_path,
+        )
+        return _attach_mapping_diagnostics(
+            result,
+            reference,
+            prediction,
+            mapping,
+            method="geometry_hungarian_after_antibody_alignment",
+            sequence_diagnostics=sequence_diagnostics,
+            candidate_results=candidate_results,
+            candidates_tested=1,
+            tie_count=0,
+            geometry_resolution=geometry_resolution,
+        )
+
+    if len(assignments) == 1:
+        mapping = dict(assignments[0]["mapping"])
+        result = _fixed_mapping_dockq(
+            reference,
+            prediction,
+            mapping,
+            native_model=native_model,
+            prediction_model=prediction_model,
+            dockq_python_path=dockq_python_path,
+        )
+        return _attach_mapping_diagnostics(
+            result,
+            reference,
+            prediction,
+            mapping,
+            method="unique_sequence_mapping",
+            sequence_diagnostics=sequence_diagnostics,
+            candidate_results=candidate_results,
+            candidates_tested=1,
+            tie_count=0,
+        )
+
+    successful: list[tuple[float, int, dict[str, Any], dict[str, Any]]] = []
+    for candidate_index, assignment in enumerate(assignments):
+        mapping = dict(assignment["mapping"])
+        record: dict[str, Any] = {
+            "candidate_index": candidate_index,
+            "mapping": mapping,
+            "identities": dict(assignment["identities"]),
+            "total_identity": float(assignment["total_identity"]),
+        }
+        try:
+            candidate_dockq = _fixed_mapping_dockq(
+                reference,
+                prediction,
+                mapping,
+                native_model=native_model,
+                prediction_model=prediction_model,
+                dockq_python_path=dockq_python_path,
+            )
+        except Exception as exc:
+            record["error"] = f"{type(exc).__name__}: {exc}"
+        else:
+            record["dockq"] = float(candidate_dockq["dockq"])
+            record["dockq_irmsd"] = float(candidate_dockq["dockq_irmsd"])
+            record["dockq_lrmsd"] = float(candidate_dockq["dockq_lrmsd"])
+            record["dockq_fnat"] = float(candidate_dockq["dockq_fnat"])
+            successful.append(
+                (
+                    float(candidate_dockq["dockq"]),
+                    candidate_index,
+                    assignment,
+                    candidate_dockq,
+                )
+            )
+        candidate_results.append(record)
+
+    if not successful:
+        raise ValueError(
+            "DockQ failed for every near-optimal antigen-chain permutation; results="
+            + json.dumps(candidate_results, sort_keys=True)
+        )
+    successful.sort(
+        key=lambda item: (
+            -item[0],
+            -float(item[2]["total_identity"]),
+            json.dumps(item[2]["mapping"], sort_keys=True),
+        )
+    )
+    best_score, _, selected_assignment, result = successful[0]
+    tied = [
+        item
+        for item in successful
+        if abs(float(item[0]) - float(best_score)) <= float(dockq_mapping_tie_tolerance)
+    ]
+    tie_count = len(tied)
+    mapping = dict(selected_assignment["mapping"])
+    return _attach_mapping_diagnostics(
+        result,
+        reference,
+        prediction,
+        mapping,
+        method="exhaustive_dockq_permutation_search",
+        sequence_diagnostics=sequence_diagnostics,
+        candidate_results=candidate_results,
+        candidates_tested=len(assignments),
+        tie_count=tie_count,
+    )
+
+
+__all__ = [
+    "antigen_sequence_assignments",
+    "official_dockq",
+    "sequence_alignment_pairs",
+]
