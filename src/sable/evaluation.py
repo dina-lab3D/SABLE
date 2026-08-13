@@ -389,6 +389,7 @@ def dockq(
     max_antigen_mapping_permutations: int = 120,
     dockq_mapping_tie_tolerance: float = 1e-6,
     geometry_mapping_min_ca_pairs: int = 3,
+    capri_peptide: bool | None = None,
 ) -> dict[str, Any]:
     """Run symmetry-safe grouped DockQ-v2 evaluation used by SABLE Figure 5.
 
@@ -397,6 +398,8 @@ def dockq(
     grouped DockQ and the highest-scoring mapping is retained. Large symmetric
     permutation sets use the Figure-5 geometry fallback after antibody
     superposition. Passing ``antigen_mapping`` explicitly bypasses this search.
+    ``capri_peptide=None`` automatically uses DockQ's CAPRI-peptide thresholds
+    for peptide-only native antigens; pass a boolean to override auto-detection.
     """
     return official_dockq(
         reference,
@@ -411,6 +414,7 @@ def dockq(
         max_antigen_mapping_permutations=max_antigen_mapping_permutations,
         dockq_mapping_tie_tolerance=dockq_mapping_tie_tolerance,
         geometry_mapping_min_ca_pairs=geometry_mapping_min_ca_pairs,
+        capri_peptide=capri_peptide,
     )
 
 
@@ -448,6 +452,7 @@ def evaluate_antibody_prediction(
     include_dockq: bool = False,
     antigen_mapping: Mapping[int, int] | None = None,
     dockq_python_path: str | None = None,
+    capri_peptide: bool | None = None,
 ) -> dict[str, Any]:
     """Return the standard Figure-5 sequence-mapped evaluation metrics."""
     metrics: dict[str, Any] = {
@@ -461,6 +466,7 @@ def evaluate_antibody_prediction(
             prediction,
             antigen_mapping=antigen_mapping,
             dockq_python_path=dockq_python_path,
+            capri_peptide=capri_peptide,
         )
     return metrics
 

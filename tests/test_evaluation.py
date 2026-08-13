@@ -99,8 +99,12 @@ def _antibody_with_antigens(
     h_sequence: str,
     antigen_chain_ids: list[str],
     antigen_sequences: list[str],
+    antigen_types: list[str] | None = None,
 ) -> Antibody:
     assert len(antigen_chain_ids) == len(antigen_sequences)
+    if antigen_types is None:
+        antigen_types = ["protein"] * len(antigen_chain_ids)
+    assert len(antigen_chain_ids) == len(antigen_types)
     metadata = {
         "entry_id": "multichain",
         "H_chain_id": "H",
@@ -116,7 +120,7 @@ def _antibody_with_antigens(
         "H_FR4_indices": (3, 4),
         "has_antigen": bool(antigen_chain_ids),
         "antigen_chain_id": "|".join(antigen_chain_ids),
-        "antigen_type": "|".join("protein" for _ in antigen_chain_ids),
+        "antigen_type": "|".join(antigen_types),
         "antigen_sequence": "|".join(antigen_sequences),
         "antigen_het_name": "",
     }
@@ -132,7 +136,7 @@ def _fake_coordinate_sensitive_dockq(monkeypatch):
     def fake_load_pdb(path):
         return PDBParser(QUIET=True).get_structure(Path(path).stem, path)[0]
 
-    def fake_run_all(model, native, chain_map):
+    def fake_run_all(model, native, chain_map, capri_peptide=False):
         observed.append(dict(chain_map))
         native_ligand, model_ligand = list(chain_map.items())[-1]
         native_coords = np.asarray(
@@ -274,10 +278,11 @@ def test_dockq_uses_residue_paired_merged_official_workflow(monkeypatch):
     def fake_load_pdb(path):
         return PDBParser(QUIET=True).get_structure(Path(path).stem, path)[0]
 
-    def fake_run_all(model, native, chain_map):
+    def fake_run_all(model, native, chain_map, capri_peptide=False):
         observed["chain_map"] = dict(chain_map)
         observed["model_chains"] = [chain.id for chain in model]
         observed["native_chains"] = [chain.id for chain in native]
+        observed["capri_peptide"] = bool(capri_peptide)
         return {("receptor", "ligand"): {"DockQ": 0.75, "iRMSD": 1.2, "LRMSD": 2.3, "fnat": 0.8}}, None
 
     dockq_module = importlib.import_module("sable.dockq")
@@ -292,7 +297,54 @@ def test_dockq_uses_residue_paired_merged_official_workflow(monkeypatch):
     assert result["dockq_fnat"] == 0.8
     assert len(result["dockq_pairing_records"]) == 2
     assert observed["chain_map"] == {"A": "A", "B": "B"}
+    assert observed["capri_peptide"] is False
 
+
+def test_dockq_automatically_uses_capri_peptide_and_allows_override(monkeypatch):
+    h_sequence = "ACDE"
+    antigen_sequence = "FGH"
+    heavy_coordinates = np.array(
+        [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    )
+    antigen_coordinates = np.array(
+        [[2.0, 0.0, 0.0], [2.0, 1.0, 0.0], [2.0, 0.0, 1.0]]
+    )
+    reference = _antibody_with_antigens(
+        _model({"H": (h_sequence, heavy_coordinates), "A": (antigen_sequence, antigen_coordinates)}),
+        h_sequence=h_sequence,
+        antigen_chain_ids=["A"],
+        antigen_sequences=[antigen_sequence],
+        antigen_types=["peptide"],
+    )
+    prediction = _antibody_with_antigens(
+        _model({"H": (h_sequence, heavy_coordinates), "X": (antigen_sequence, antigen_coordinates)}),
+        h_sequence=h_sequence,
+        antigen_chain_ids=["X"],
+        antigen_sequences=[antigen_sequence],
+        antigen_types=["peptide"],
+    )
+    observed: list[bool] = []
+
+    def fake_load_pdb(path):
+        return PDBParser(QUIET=True).get_structure(Path(path).stem, path)[0]
+
+    def fake_run_all(model, native, chain_map, capri_peptide=False):
+        observed.append(bool(capri_peptide))
+        return {("receptor", "ligand"): {"DockQ": 0.8, "iRMSD": 1.0, "LRMSD": 2.0, "fnat": 0.9}}, None
+
+    dockq_module = importlib.import_module("sable.dockq")
+    monkeypatch.setattr(
+        dockq_module, "_import_dockq", lambda _path=None: (fake_load_pdb, fake_run_all)
+    )
+
+    automatic = official_dockq(reference, prediction)
+    assert automatic["dockq_capri_peptide"] is True
+    assert observed == [True]
+
+    observed.clear()
+    overridden = official_dockq(reference, prediction, capri_peptide=False)
+    assert overridden["dockq_capri_peptide"] is False
+    assert observed == [False]
 
 
 def test_dockq_automatically_selects_highest_scoring_symmetric_antigen_permutation(monkeypatch):

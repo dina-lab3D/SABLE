@@ -250,9 +250,13 @@ concatenated and then padded across the batch.
 The DockQ workflow globally pairs coordinate-bearing native/model residues using
 match `2`, mismatch `-1`, gap-open `-2`, and gap-extension `-0.5`; writes matched
 temporary chains; merges H/L as the receptor and protein/peptide antigen chains as the
-ligand; and calls `DockQ.DockQ.run_on_all_native_interfaces`.
+ligand; and calls `DockQ.DockQ.run_on_all_native_interfaces`. For peptide-only native
+antigens, SABLE automatically enables DockQ's CAPRI-peptide thresholds
+(`capri_peptide=True`). Mixed protein/peptide ligands use the standard thresholds. The
+`dockq(..., capri_peptide=True/False)` argument can explicitly override auto-detection.
 
 The returned keys include `dockq`, `dockq_irmsd`, `dockq_lrmsd`, `dockq_fnat`,
+`dockq_capri_peptide`,
 `dockq_interfaces_json`, and residue-pairing diagnostics. Coordinate-only
 approximation remains available explicitly as `approximate_dockq_from_coordinates` and
 is not the SABLE benchmark score.

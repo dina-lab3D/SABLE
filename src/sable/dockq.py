@@ -304,6 +304,28 @@ def _protein_antigen_indices(antibody: "Antibody") -> list[int]:
     ]
 
 
+def _resolve_capri_peptide(
+    reference: "Antibody",
+    capri_peptide: bool | None,
+) -> bool:
+    """Return whether DockQ CAPRI-peptide thresholds should be used.
+
+    ``None`` enables SABLE's metadata-driven default: CAPRI-peptide mode is
+    used when every protein/peptide antigen chain participating in DockQ is
+    annotated as ``peptide``. Mixed protein/peptide ligands retain standard
+    DockQ thresholds. Passing ``True`` or ``False`` overrides auto-detection.
+    """
+    if capri_peptide is not None:
+        return bool(capri_peptide)
+    indices = _protein_antigen_indices(reference)
+    antigen_types = reference.antigen_types
+    return bool(indices) and all(
+        index < len(antigen_types)
+        and str(antigen_types[index]).strip().lower() == "peptide"
+        for index in indices
+    )
+
+
 def _antigen_assignment_sequences(
     reference: "Antibody",
     prediction: "Antibody",
@@ -720,6 +742,7 @@ def _fixed_mapping_dockq(
     native_model: Any,
     prediction_model: Any,
     dockq_python_path: str | Path | None,
+    capri_peptide: bool,
 ) -> dict[str, Any]:
     """Evaluate one explicit antigen mapping with the merged Figure-5 DockQ."""
     chain_map: dict[str, str] = {}
@@ -800,7 +823,12 @@ def _fixed_mapping_dockq(
         native_ligand = _merge_dockq_chains(native, temporary_antigen)
         model_ligand = _merge_dockq_chains(model, temporary_antigen)
         merged_map = {native_receptor: model_receptor, native_ligand: model_ligand}
-        results, _ = run_all(model, native, chain_map=merged_map)
+        results, _ = run_all(
+            model,
+            native,
+            chain_map=merged_map,
+            capri_peptide=bool(capri_peptide),
+        )
 
     if not results:
         raise ValueError("DockQ found no merged antibody-antigen interface")
@@ -818,6 +846,7 @@ def _fixed_mapping_dockq(
         "irmsd": _metric(info, "iRMSD", "irms", "IRMSD"),
         "lrmsd": _metric(info, "LRMSD", "Lrms", "lrms"),
         "fnat": _metric(info, "fnat", "Fnat"),
+        "capri_peptide": bool(capri_peptide),
     }
     return {
         "dockq": float(interface_record["dockq"]),
@@ -829,6 +858,7 @@ def _fixed_mapping_dockq(
         "dockq_pairing_json": json.dumps(pairing_records, sort_keys=True),
         "dockq_pairing_records": pairing_records,
         "dockq_antigen_chain_mapping": antigen_chain_mapping,
+        "dockq_capri_peptide": bool(capri_peptide),
     }
 
 
@@ -1091,6 +1121,7 @@ def official_dockq(
     max_antigen_mapping_permutations: int = 120,
     dockq_mapping_tie_tolerance: float = 1e-6,
     geometry_mapping_min_ca_pairs: int = 3,
+    capri_peptide: bool | None = None,
 ) -> dict[str, Any]:
     """Run symmetry-safe grouped antibody-antigen DockQ evaluation.
 
@@ -1105,7 +1136,10 @@ def official_dockq(
     Figure 5 fallback.
 
     Passing ``antigen_mapping`` explicitly bypasses automatic assignment and
-    evaluates that metadata-index mapping directly.
+    evaluates that metadata-index mapping directly. ``capri_peptide=None``
+    automatically enables DockQ's CAPRI-peptide thresholds when every selected
+    native antigen chain is annotated as ``peptide``; pass a boolean to override
+    this behavior.
     """
     native_model = reference.load_structure()
     prediction_model = prediction.load_structure()
@@ -1113,6 +1147,7 @@ def official_dockq(
     model_indices = _protein_antigen_indices(prediction)
     if not native_indices:
         raise ValueError("no mapped protein/peptide antigen chains are available for DockQ")
+    use_capri_peptide = _resolve_capri_peptide(reference, capri_peptide)
 
     if antigen_mapping is not None:
         mapping = _normalize_antigen_mapping(
@@ -1125,6 +1160,7 @@ def official_dockq(
             native_model=native_model,
             prediction_model=prediction_model,
             dockq_python_path=dockq_python_path,
+            capri_peptide=use_capri_peptide,
         )
         return _attach_mapping_diagnostics(
             result,
@@ -1185,6 +1221,7 @@ def official_dockq(
             native_model=native_model,
             prediction_model=prediction_model,
             dockq_python_path=dockq_python_path,
+            capri_peptide=use_capri_peptide,
         )
         return _attach_mapping_diagnostics(
             result,
@@ -1208,6 +1245,7 @@ def official_dockq(
             native_model=native_model,
             prediction_model=prediction_model,
             dockq_python_path=dockq_python_path,
+            capri_peptide=use_capri_peptide,
         )
         return _attach_mapping_diagnostics(
             result,
@@ -1238,6 +1276,7 @@ def official_dockq(
                 native_model=native_model,
                 prediction_model=prediction_model,
                 dockq_python_path=dockq_python_path,
+                capri_peptide=use_capri_peptide,
             )
         except Exception as exc:
             record["error"] = f"{type(exc).__name__}: {exc}"
