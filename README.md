@@ -339,4 +339,4 @@ If you use SABLE, cite SABLE v0.2.0 using DOI `10.5281/zenodo.21759053`, the SAB
 
 ## License
 
-The Python package is released under the MIT license. The dataset itself is under the data license specified in the Zenodo record and `LICENSE-DATA.txt`.
+The Python package is released under the MIT license. The dataset itself is under the data license specified in the Zenodo record and `LICENSE-DATA.txt`. The synthetic patent-derived AlphaFold3 outputs are subjected to AlphaFold3 output terms of use at: https://github.com/google-deepmind/alphafold3/tree/main. 
