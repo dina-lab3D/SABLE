@@ -11,6 +11,6 @@ authors:
     given-names: "Michal"
   - family-names: "Schneidman"
     given-names: "Dina"
-version: "0.2.0"
-doi: "10.5281/zenodo.21759053"
+version: "1.0.0"
+doi: "10.5281/zenodo.24538863"
 url: "https://github.com/dina-lab3D/SABLE"

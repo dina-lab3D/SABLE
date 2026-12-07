@@ -1,6 +1,6 @@
 """Release-wide antibody sequence consistency test.
 
-Set ``SABLE_TEST_RELEASE_ROOT`` to an extracted SABLE v0.2.0 release to run
+Set ``SABLE_TEST_RELEASE_ROOT`` to an extracted SABLE release to run
 this full-data test locally or in release CI. The comparison is case-sensitive:
 lower-case residues reconstructed from PDB ``REMARK 465`` records must appear
 at the same positions in the metadata sequence.

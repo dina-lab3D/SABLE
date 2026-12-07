@@ -7,7 +7,7 @@ import zipfile
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO
 
-from .constants import RELEASE_PREFIX_TEMPLATE
+from .constants import ALPHAFOLD_OUTPUT_NOTICES, RELEASE_PREFIX_TEMPLATE
 from .utils import atomic_copy, ensure_dir, read_json, sha256_file, write_json
 
 
@@ -165,6 +165,7 @@ def extract_release_tree(
         f"{prefix}_metadata.parquet": "metadata/metadata.parquet",
         f"{prefix}_metadata_schema.json": "metadata/metadata_schema.json",
         f"{prefix}_column_descriptions.md": "metadata/column_descriptions.md",
+        **{filename: filename for filename in ALPHAFOLD_OUTPUT_NOTICES},
     }
     for src_name, rel_dst in direct_files.items():
         src = zenodo_dir / src_name

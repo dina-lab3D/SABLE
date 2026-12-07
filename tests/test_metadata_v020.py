@@ -92,7 +92,7 @@ def test_antigen_sequence_must_align_with_antigen_chain_ids():
     assert any("one pipe-aligned value" in warning for warning in warnings)
 
 
-def test_repository_metadata_example_uses_v020_columns_and_validates():
+def test_repository_metadata_example_uses_v100_columns_and_validates():
     example = Path(__file__).resolve().parents[1] / "data" / "sable_metadata_example.csv"
     dataframe = load_metadata(example, prefer_parquet=False)
     required = {
@@ -106,5 +106,7 @@ def test_repository_metadata_example_uses_v020_columns_and_validates():
         "closest_synthetic_h_cdr3_distance",
     }
     assert required.issubset(dataframe.columns)
+    assert len(dataframe.columns) == 96
+    assert "Unnamed: 0" not in dataframe.columns
     assert not any(column.endswith("cdr3_edit_distance") for column in dataframe.columns)
     assert validate_metadata(dataframe) == []

@@ -4,7 +4,7 @@ SABLE is a versioned antibody-structure benchmark for machine-learning evaluatio
 
 The large PDB archives are not stored in GitHub. Install the package, then use `download=True` or the `sable-download` command to fetch the fixed SABLE release from Zenodo into a local cache.
 
-Please visit the [SABLE Zenodo](https://zenodo.org/records/21759053) and the [SABLE web-server](https://bio3d.cs.huji.ac.il/webserver/sable/) for the full data documentation and guides.
+Please visit the [SABLE Zenodo](https://zenodo.org/records/24538863) and the [SABLE web-server](https://bio3d.cs.huji.ac.il/webserver/sable/) for the full data documentation and guides.
 
 <p align="center"><img src="https://github.com/dina-lab3D/SABLE/blob/main/sable.png" width="500" /></p>
 
@@ -29,9 +29,9 @@ train = SableDataset(
     split="train",
     synthetic=False,
     non_redundant=True,
-    version="0.2.0",
+    version="1.0.0",
     download=True,
-    record_id="21759053",
+    record_id="24538863",
 )
 
 ab = train[0]
@@ -169,7 +169,7 @@ ag_ca_list, ag_ca_mask_list = ab.antigen_ca_coords()
 ag_atom_list, ag_atom_mask_list = ab.antigen_atom_coords()
 ```
 
-`antigen_sequence` and `antigen_sequences` are read directly from the v0.2 metadata. Use `antigen_sequence_from_residues()` or `antigen_sequences_from_residues()` when validating structures or reconstructing the sequence representation. Protein, peptide, and nucleic-acid chains use one-letter sequences; hapten and carbohydrate groups use ordered CCD codes separated by `-`. Missing polymer residues are lower case.
+`antigen_sequence` and `antigen_sequences` are read directly from the release metadata. Use `antigen_sequence_from_residues()` or `antigen_sequences_from_residues()` when validating structures or reconstructing the sequence representation. Protein, peptide, and nucleic-acid chains use one-letter sequences; hapten and carbohydrate groups use ordered CCD codes separated by `-`. Missing polymer residues are lower case.
 
 Synthetic rows additionally expose antigen-focused AlphaFold3 confidence values: `antigen_ptm`, `antigen_iptm`, and `antigen_min_pae`. These are missing for experimental rows; `antigen_iptm >= 0.8` was the synthetic-data retention criterion.
 
@@ -217,24 +217,26 @@ print(batch["ag_mask"].shape)
 The Zenodo record contains flat files such as:
 
 ```text
-sable_v0.2.0_README.md
-sable_v0.2.0_metadata.csv
-sable_v0.2.0_metadata.parquet
-sable_v0.2.0_metadata_schema.json
-sable_v0.2.0_column_descriptions.md
-sable_v0.2.0_splits.zip
-sable_v0.2.0_sequences.zip
-sable_v0.2.0_structures_pdb_000.tar.gz
-sable_v0.2.0_manifest.json
-sable_v0.2.0_checksums.sha256
-sable_v0.2.0_LICENSE-DATA.txt
-sable_v0.2.0_VALIDATION_REPORT.md
+sable_v1.0.0_README.md
+sable_v1.0.0_metadata.csv
+sable_v1.0.0_metadata.parquet
+sable_v1.0.0_metadata_schema.json
+sable_v1.0.0_column_descriptions.md
+sable_v1.0.0_splits.zip
+sable_v1.0.0_sequences.zip
+sable_v1.0.0_structures_pdb_000.tar.gz
+sable_v1.0.0_manifest.json
+sable_v1.0.0_checksums.sha256
+sable_v1.0.0_LICENSE-DATA.txt
+OUTPUT_TERMS_OF_USE.md
+Legally Binding Terms of Use.txt
+sable_v1.0.0_VALIDATION_REPORT.md
 ```
 
 The package extracts those files into a local release tree:
 
 ```text
-sable_v0.2.0/
+sable_v1.0.0/
   metadata/
     metadata.csv
     metadata.parquet
@@ -258,6 +260,9 @@ sable_v0.2.0/
   checksums.sha256
   README.md
   LICENSE-DATA.txt
+  OUTPUT_TERMS_OF_USE.md
+  Legally Binding Terms of Use.txt
+  VALIDATION_REPORT.md
 ```
 
 ## Command-Line Tools
@@ -267,8 +272,8 @@ Download from Zenodo and create the release tree:
 ```bash
 sable-download \
   --root data \
-  --version 0.2.0 \
-  --record-id 21759053
+  --version 1.0.0 \
+  --record-id 24538863
 ```
 
 Extract from an already downloaded flat Zenodo folder:
@@ -277,26 +282,26 @@ Extract from an already downloaded flat Zenodo folder:
 sable-extract-release \
   --zenodo-upload /path/to/zenodo_upload \
   --out data \
-  --version 0.2.0
+  --version 1.0.0
 ```
 
 Validate a release tree, including the release-wide antigen sequence audit:
 
 ```bash
-sable-validate data/sable_v0.2.0 --check-antigen-sequences
+sable-validate data/sable_v1.0.0 --check-antigen-sequences
 ```
 
 Summarize a release tree or metadata file:
 
 ```bash
-sable-summary data/sable_v0.2.0
-sable-summary data/sable_v0.2.0 --json
-sable-summary data/sable_v0.2.0 --check-structures
+sable-summary data/sable_v1.0.0
+sable-summary data/sable_v1.0.0 --json
+sable-summary data/sable_v1.0.0 --check-structures
 ```
 
 ## Similarity terminology
 
-SABLE v0.2 uses an **LCS-derived HCDR3 distance**, computed as `max(lengths) - alignment_score` with match=1, mismatch=0 and gap=0. 
+SABLE v1.0.0 uses an **LCS-derived HCDR3 distance**, computed as `max(lengths) - alignment_score` with match=1, mismatch=0 and gap=0. Antigen BLASTP compares individual chains against separate experimental and synthetic training databases. The reported identity is the identity of the best-ranked hit in each database.
 
 ## Benchmark Evaluation
 
@@ -335,8 +340,8 @@ Coordinate-only approximation remains available explicitly as `approximate_dockq
 
 ## Citation
 
-If you use SABLE, cite SABLE v0.2.0 using DOI `10.5281/zenodo.21759053`, the SABLE paper, and the source PDB/SAbDab resources.
+If you use SABLE, cite SABLE v1.0.0 using DOI `10.5281/zenodo.24538863`, the SABLE paper, and the source PDB/SAbDab resources.
 
 ## License
 
-The Python package is released under the MIT license. The dataset itself is under the data license specified in the Zenodo record and `LICENSE-DATA.txt`. The synthetic patent-derived AlphaFold3 outputs are subjected to AlphaFold3 output terms of use at: https://github.com/google-deepmind/alphafold3/tree/main. 
+The Python package is released under the MIT license. See `LICENSE-DATA.txt` in the Zenodo release for the scope of CC BY 4.0 on SABLE-authored material and the applicable terms for third-party material. Synthetic AlphaFold 3 structures and associated model confidence outputs are subject to the [AlphaFold 3 Output Terms of Use](https://github.com/google-deepmind/alphafold3/blob/main/OUTPUT_TERMS_OF_USE.md). The full terms and legally binding notice accompany the release.

@@ -8,7 +8,7 @@ import numpy as np
 from torch.utils.data import Dataset
 
 from .antibody import Antibody
-from .constants import ALLOWED_SPLITS, DEFAULT_ZENODO_RECORD_ID, DEFAULT_VERSION
+from .constants import ALLOWED_SPLITS, DEFAULT_VERSION
 from .download import prepare_dataset
 from .metadata import load_metadata, validate_metadata
 from .release import release_prefix
@@ -45,6 +45,8 @@ class SableDataset:
         already exists.
     include_structures:
         Download structure archives when ``download`` is true.
+    record_id:
+        Override the Zenodo record for the requested dataset version.
     zenodo_upload:
         Local flat Zenodo-upload directory. Useful for development and tests.
     transform:
@@ -79,7 +81,7 @@ class SableDataset:
             self.release_root = prepare_dataset(
                 self.cache_root,
                 version=version,
-                record_id=record_id or DEFAULT_ZENODO_RECORD_ID,
+                record_id=record_id,
                 zenodo_upload=zenodo_upload,
                 overwrite=overwrite,
                 include_structures=include_structures,

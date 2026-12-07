@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 
-from .constants import DEFAULT_VERSION, DEFAULT_ZENODO_RECORD_ID
+from .constants import DEFAULT_VERSION
 from .download import prepare_dataset
 from .release import extract_release_tree
 from .statistics import dataset_statistics, format_dataset_statistics
@@ -14,7 +14,7 @@ def download_main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="Download and prepare SABLE from Zenodo.")
     parser.add_argument("--root", required=True, help="Cache/output root directory.")
     parser.add_argument("--version", default=DEFAULT_VERSION)
-    parser.add_argument("--record-id", default=DEFAULT_ZENODO_RECORD_ID, help="Zenodo record ID.")
+    parser.add_argument("--record-id", help="Override the Zenodo record ID for --version.")
     parser.add_argument("--zenodo-upload", default=None, help="Local flat Zenodo files instead of downloading.")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args(argv)

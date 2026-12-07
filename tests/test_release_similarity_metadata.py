@@ -1,6 +1,6 @@
 """Release-wide checks of nearest antibody similarity metadata.
 
-Set ``SABLE_TEST_RELEASE_ROOT`` to an extracted SABLE v0.2.0 release. These
+Set ``SABLE_TEST_RELEASE_ROOT`` to an extracted SABLE release. These
 checks use each stored nearest-neighbor entry ID, recalculate its score with the
 canonical SABLE implementation, and compare that result with the stored score
 for every test-set entry.

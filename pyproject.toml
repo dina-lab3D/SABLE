@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "sable-antibody"
-version = "0.2.0"
+version = "0.3.0"
 description = "Python and PyTorch utilities for the SABLE antibody structure benchmark."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -59,7 +59,7 @@ sable-summary = "sable.cli:summary_main"
 [project.urls]
 Homepage = "https://github.com/dina-lab3D/SABLE"
 Repository = "https://github.com/dina-lab3D/SABLE"
-Data = "https://doi.org/10.5281/zenodo.21759053"
+Data = "https://doi.org/10.5281/zenodo.24538863"
 Issues = "https://github.com/dina-lab3D/SABLE/issues"
 
 [tool.hatch.build.targets.wheel]

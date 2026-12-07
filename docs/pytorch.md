@@ -1,4 +1,4 @@
-# PyTorch Usage (SABLE v0.2.0)
+# PyTorch Usage (SABLE v1.0.0)
 
 PyTorch support is included in the core installation. Use `TorchSableDataset` for a
 PyTorch `Dataset`; use `SableDataset` for Python-only iteration.
@@ -14,7 +14,7 @@ from sable.transforms import ToCACoords
 
 ds = TorchSableDataset(
     root="data",
-    version="0.2.0",
+    version="1.0.0",
     split="train",
     synthetic=False,
     non_redundant=True,
@@ -73,7 +73,7 @@ from sable.transforms import ToBackboneAtoms
 
 ds = TorchSableDataset(
     root="data",
-    version="0.2.0",
+    version="1.0.0",
     split="train",
     transform=ToBackboneAtoms(
         atom_names=("N", "CA", "C", "O"),
