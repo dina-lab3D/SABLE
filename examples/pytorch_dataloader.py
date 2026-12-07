@@ -11,7 +11,7 @@ dataset = TorchSableDataset(
     synthetic=False,
     non_redundant=True,
     has_aa_antigen_only=True,
-    version="0.2.0",
+    version="1.0.0",
     transform=ToCACoords(include_antigen=True),
 )
 

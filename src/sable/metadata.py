@@ -114,7 +114,7 @@ def _migrate_legacy_h_cdr3_columns(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def normalize_metadata(df: pd.DataFrame) -> pd.DataFrame:
-    """Normalize SABLE v0.2 metadata dtypes and legacy column names."""
+    """Normalize SABLE metadata dtypes and legacy column names."""
     df = _migrate_legacy_h_cdr3_columns(df)
 
     for col in FLOAT_COLUMNS:

@@ -20,13 +20,13 @@ from sable import SableDataset
 
 ds = SableDataset(
     root="data",
-    version="0.2.0",
+    version="1.0.0",
     download=True,
-    record_id="21759053",
+    record_id="24538863",
 )
 ```
 
-The first run downloads the flat Zenodo files, validates them, and extracts a `sable_v0.2.0/` release tree under the cache root. Later runs reuse the `.complete` release unless `overwrite=True`.
+The first run downloads the flat Zenodo files, validates them, and extracts a `sable_v1.0.0/` release tree under the cache root. Later runs reuse the `.complete` release unless `overwrite=True`.
 
 ## Installed Commands
 

@@ -10,7 +10,7 @@ from .utils import safe_str
 
 
 def validate_antigen_sequences(root: str | Path) -> dict[str, Any]:
-    """Audit every v0.2 metadata row against the processed structure.
+    """Audit every metadata row against the processed structure.
 
     Antigen-bearing rows are reconstructed from :attr:`Antibody.antigen_residues`
     using :meth:`Antibody.antigen_sequence_from_residues`. Rows without antigen

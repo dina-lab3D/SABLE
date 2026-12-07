@@ -1,4 +1,4 @@
-# Metadata Schema (SABLE v0.2.0)
+# Metadata Schema (SABLE v1.0.0)
 
 The authoritative schema is distributed with the release as
 `metadata/metadata_schema.json`; human-readable descriptions are in
@@ -19,6 +19,10 @@ to the same nullable pandas dtypes.
 | `H_sequence`, `L_sequence` | Heavy/light variable-domain sequences; missing residues are lowercase. |
 | `H_*_indices`, `L_*_indices` | Zero-based half-open IMGT FR/CDR intervals. |
 | `H_*_sequence`, `L_*_sequence` | IMGT FR/CDR sequences. |
+
+In v1.0.0, experimental training clusters are grouped by exact matches across the six CDR
+sequences, ignoring letter case. Representatives are chosen by lowest resolution, absence
+of missing CDR residues, fewest missing residues, then entry ID.
 
 ## Antigen columns
 
@@ -67,7 +71,10 @@ computed as `max(len(a), len(b)) - alignment_score` with global match `1`, misma
 and gap `0`.
 
 Other leakage columns retain antigen BLAST statistics and variable-domain sequence
-identity against experimental and synthetic reference collections.
+identity against separate experimental and synthetic training references. BLASTP queries
+individual test antigen chains. The reported BLAST identity is the identity of the
+best-ranked hit by bit score, identity, shorter-chain coverage and E-value, with entry ID
+as the final tie-breaker.
 
 ## Runtime normalization and validation
 
@@ -79,6 +86,6 @@ identity against experimental and synthetic reference collections.
 - converts structural, AF3, BLAST, identity, and distance columns to nullable floats;
 - normalizes split and identifier strings.
 
-`validate_metadata()` checks required v0.2 columns, unique entry IDs, split values,
+`validate_metadata()` checks required release columns, unique entry IDs, split values,
 positionally aligned antigen sequences, synthetic-only antigen confidence values and
 thresholds, and FR/CDR columns.

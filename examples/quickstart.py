@@ -1,16 +1,15 @@
 from sable import SableDataset
 
 
-# Assumes you already extracted a release tree under ~/data/sable/sable_v0.1.0
-# or pass download=True with the published Zenodo record ID.
+# Download SABLE v1.0.0 into data/ if it is not already cached.
 dataset = SableDataset(
     root="data",
     split="train",
     synthetic=False,
     non_redundant=True,
-    version="0.2.0",
+    version="1.0.0",
     download=True,
-    record_id="21759053",
+    record_id="24538863",
 )
 
 print(f"Loaded {len(dataset)} entries")

@@ -9,7 +9,7 @@ from sable.torch import AntibodyDataset as TorchModuleAntibodyDataset
 
 def _write_example_release(tmp_path: Path) -> Path:
     repo = Path(__file__).resolve().parents[1]
-    release = tmp_path / "sable_v0.2.0"
+    release = tmp_path / "sable_v1.0.0"
     (release / "metadata").mkdir(parents=True)
     src = repo / "data" / "sable_metadata_example.csv"
     dst = release / "metadata" / "metadata.csv"

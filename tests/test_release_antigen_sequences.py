@@ -1,6 +1,6 @@
 """Release-wide antigen sequence consistency test.
 
-Set SABLE_TEST_RELEASE_ROOT to an extracted SABLE v0.2.0 release to run this
+Set SABLE_TEST_RELEASE_ROOT to an extracted SABLE release to run this
 full-data test locally or in release CI. It is skipped for ordinary source-only
 unit-test runs.
 """

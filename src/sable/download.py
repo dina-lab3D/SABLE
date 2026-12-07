@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 from typing import Any
 
 import requests
 from tqdm.auto import tqdm
 
-from .constants import DEFAULT_VERSION, DEFAULT_ZENODO_RECORD_ID
+from .constants import ALPHAFOLD_OUTPUT_NOTICES, DEFAULT_VERSION, ZENODO_RECORD_IDS
 from .release import extract_release_tree, release_prefix
 from .utils import ensure_dir, sha256_file
 
@@ -52,7 +51,7 @@ def zenodo_file_index(record_id: str) -> dict[str, dict[str, Any]]:
 
 def expected_release_filenames(version: str) -> list[str]:
     prefix = release_prefix(version)
-    return [
+    filenames = [
         f"{prefix}_README.md",
         f"{prefix}_metadata.csv",
         f"{prefix}_metadata.parquet",
@@ -65,19 +64,24 @@ def expected_release_filenames(version: str) -> list[str]:
         f"{prefix}_LICENSE-DATA.txt",
         f"{prefix}_VALIDATION_REPORT.md",
     ]
+    if version == "1.0.0":
+        filenames.extend(ALPHAFOLD_OUTPUT_NOTICES)
+    return filenames
 
 
 def download_zenodo_upload(
     dest: str | Path,
     *,
-    record_id: str = DEFAULT_ZENODO_RECORD_ID,
+    record_id: str | None = None,
     version: str = DEFAULT_VERSION,
     include_structures: bool = True,
     overwrite: bool = False,
 ) -> Path:
     """Download flat SABLE Zenodo files into a local directory."""
-    if record_id == "REPLACE":
-        raise ValueError("Set record_id to the published SABLE Zenodo record ID.")
+    if record_id is None:
+        record_id = ZENODO_RECORD_IDS.get(version)
+    if not record_id or record_id == "REPLACE":
+        raise ValueError(f"Set record_id to the published Zenodo record ID for SABLE {version}.")
     dest = ensure_dir(Path(dest).expanduser())
     file_index = zenodo_file_index(record_id)
     prefix = release_prefix(version)
@@ -91,8 +95,6 @@ def download_zenodo_upload(
         raise DownloadError(f"Zenodo record is missing expected files: {missing}")
 
     for name in wanted:
-        if name not in file_index:
-            continue
         dst = dest / name
         if dst.exists() and not overwrite:
             continue
@@ -105,7 +107,7 @@ def prepare_dataset(
     root: str | Path,
     *,
     version: str = DEFAULT_VERSION,
-    record_id: str = DEFAULT_ZENODO_RECORD_ID,
+    record_id: str | None = None,
     zenodo_upload: str | Path | None = None,
     include_structures: bool = True,
     overwrite: bool = False,

@@ -1,12 +1,13 @@
 # API Overview
 
-SABLE 0.2.0 is the default release. The package downloads Zenodo record `21759053`
-(DOI `10.5281/zenodo.21759053`) unless another version or record is supplied.
+SABLE 1.0.0 is the default release. The package downloads Zenodo record `24538863`
+(DOI `10.5281/zenodo.24538863`) by default. Setting `version="0.2.0"` selects record `21759053`. An explicit
+`record_id` overrides the version mapping.
 
 ## `sable.SableDataset`
 
 `SableDataset` is the main map-style interface for metadata rows and structures. It
-accepts either a release tree such as `data/sable_v0.2.0/` or a cache root
+accepts either a release tree such as `data/sable_v1.0.0/` or a cache root
 such as `data`. When `download=True`, it downloads and extracts the
 requested release before loading metadata.
 
@@ -18,7 +19,7 @@ ds = SableDataset(
     split="train",
     synthetic=False,
     non_redundant=True,
-    version="0.2.0",
+    version="1.0.0",
     download=True,
 )
 
@@ -36,11 +37,11 @@ Constructor arguments:
 | `non_redundant` | `False` | Keep only non-redundant rows. |
 | `has_antigen_only` | `False` | Keep only entries with antigen annotations. |
 | `has_aa_antigen_only` | `False` | Keep only entries with protein or peptide antigens. |
-| `version` | `"0.2.0"` | Release version. |
+| `version` | `"1.0.0"` | Release version. |
 | `download` | `False` | Download and extract the release if needed. |
 | `overwrite` | `False` | Replace an existing complete release. |
 | `include_structures` | `True` | Download structure archives when downloading. |
-| `record_id` | `"21759053"` | Zenodo record ID. |
+| `record_id` | `None` | Override the Zenodo record ID selected for `version`. |
 | `zenodo_upload` | `None` | Local flat Zenodo upload to extract from. |
 | `transform` | `None` | Callable applied to each `Antibody`. |
 | `prefer_parquet` | `True` | Prefer `metadata.parquet` over CSV when available. |
@@ -266,14 +267,14 @@ is not the SABLE benchmark score.
 Run the ordinary release checks:
 
 ```bash
-sable-validate ~/data/sable/sable_v0.2.0
+sable-validate ~/data/sable/sable_v1.0.0
 ```
 
 Audit every metadata row by reconstructing `antigen_sequence` from the processed
 structure:
 
 ```bash
-sable-validate data/sable_v0.2.0 --check-antigen-sequences
+sable-validate data/sable_v1.0.0 --check-antigen-sequences
 ```
 
 The equivalent Python API is `sable.validate_antigen_sequences(root)`. The integration
@@ -285,7 +286,7 @@ test in `tests/test_release_antigen_sequences.py` runs when
 ```python
 from sable.statistics import dataset_statistics
 
-report = dataset_statistics("data/sable_v0.2.0", check_structures=True)
+report = dataset_statistics("data/sable_v1.0.0", check_structures=True)
 ```
 
 The report includes split composition, antigen types, antibody types, structural-quality
